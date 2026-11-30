@@ -13,27 +13,51 @@ function fmtDate(d) {
   return Number.isNaN(date.getTime()) ? 'N/A' : date.toLocaleDateString('en-IN');
 }
 
+function fmtImpactMode(mode) {
+  return mode === 'REDUCE_EMI' ? 'Reduce EMI (Recast)' : 'Reduce Tenure';
+}
+
 async function getDashboardMetrics(userId) {
   const loans = await Loan.find({ ownerId: userId });
   if (loans.length === 0) {
-    return { totalDebt: 0, blendedInterestRate: 0, debtFreeDate: null, loanCount: 0 };
+    return {
+      totalDebt: 0,
+      totalMonthlyEmi: 0,
+      blendedInterestRate: 0,
+      debtFreeDate: null,
+      loanCount: 0,
+    };
   }
 
   let totalDebt = 0;
+  let totalMonthlyEmi = 0;
   let weightedRateSum = 0;
   let maxPayoffDate = null;
 
   for (const loan of loans) {
     const data = await buildSchedule(loan._id);
     const currentEntry = data.schedule.find((row) => row.tranType === 'Proj');
+    const lastRow = data.schedule.length > 0 ? data.schedule[data.schedule.length - 1] : null;
+
     const currentBalance = currentEntry
       ? currentEntry.openingBalance
-      : data.schedule.length > 0
-        ? data.schedule[data.schedule.length - 1].closingBalance
+      : lastRow
+        ? lastRow.closingBalance
+        : 0;
+    const currentRate = currentEntry
+      ? currentEntry.rateAnnualPct
+      : lastRow
+        ? lastRow.rateAnnualPct
+        : loan.annualInterestRate;
+    const activeEmi =
+      currentBalance > 0.01
+        ? Number(currentEntry?.emiFixed ?? data.summary.currentEmi ?? 0)
         : 0;
 
     totalDebt += currentBalance;
-    weightedRateSum += currentBalance * loan.annualInterestRate;
+    totalMonthlyEmi += activeEmi;
+    weightedRateSum += currentBalance * currentRate;
+
     if (data.summary.payoffDate) {
       const d = new Date(data.summary.payoffDate);
       if (!maxPayoffDate || d > maxPayoffDate) maxPayoffDate = d;
@@ -43,6 +67,7 @@ async function getDashboardMetrics(userId) {
   const blendedInterestRate = totalDebt > 0 ? weightedRateSum / totalDebt : 0;
   return {
     totalDebt,
+    totalMonthlyEmi,
     blendedInterestRate,
     debtFreeDate: maxPayoffDate,
     loanCount: loans.length,
@@ -51,7 +76,8 @@ async function getDashboardMetrics(userId) {
 
 function scheduleToTable(schedule, maxRows = 120) {
   const rows = schedule.slice(0, maxRows);
-  const header = 'Period | Type | From | To | Opening Bal | Interest | Principal | Extra | Total | Closing Bal';
+  const header =
+    'Period | Type | From | To | Opening Bal | EMI | Interest | Principal | Extra | Closing Bal | Recast';
   const lines = rows.map((r) =>
     [
       r.period,
@@ -59,11 +85,12 @@ function scheduleToTable(schedule, maxRows = 120) {
       fmtDate(r.fromDate),
       fmtDate(r.toDate),
       Math.round(r.openingBalance),
+      Math.round(r.emiFixed ?? r.emi ?? 0),
       Math.round(r.interest),
       Math.round(r.principalComponent),
       Math.round(r.extraPayment || 0),
-      Math.round(r.totalPayment),
       Math.round(r.closingBalance),
+      r.recastTriggered ? `Next EMI ${Math.round(r.emiAfterRecast)}` : '-',
     ].join(' | ')
   );
   return [header, ...lines].join('\n');
@@ -86,6 +113,7 @@ async function buildFullAdvisorContext(userId, options = {}) {
   // —— PORTFOLIO OVERVIEW ——
   context += '## PORTFOLIO OVERVIEW\n';
   context += `- Total outstanding debt: ${fmtINR(dashboard.totalDebt)}\n`;
+  context += `- Total active monthly EMI across loans: ${fmtINR(dashboard.totalMonthlyEmi)}\n`;
   context += `- Blended interest rate: ${dashboard.blendedInterestRate.toFixed(2)}%\n`;
   context += `- Projected debt-free date: ${fmtDate(dashboard.debtFreeDate)}\n`;
   context += `- Number of loans: ${dashboard.loanCount}\n\n`;
@@ -107,21 +135,21 @@ async function buildFullAdvisorContext(userId, options = {}) {
 
     context += `---\n## LOAN: ${loan.name}${isActive ? ' (CURRENTLY VIEWED BY USER)' : ''}\n\n`;
 
-    // Loan inputs (schedule inputs / source data)
+    // Loan inputs
     context += '### Loan inputs\n';
     context += `- Principal: ${fmtINR(loan.principal)}\n`;
     context += `- Annual interest rate: ${loan.annualInterestRate}%\n`;
     context += `- Term: ${loan.termMonths} months\n`;
     context += `- Start date: ${fmtDate(loan.startDate)}\n\n`;
 
-    // Events (extra payments, rate changes)
+    // Events
     context += '### Events (extra payments & rate changes)\n';
     if (events.length === 0) {
       context += 'None.\n\n';
     } else {
       events.forEach((e) => {
         if (e.type === 'EXTRA_PAYMENT') {
-          context += `- ${fmtDate(e.date)}: Extra payment ${fmtINR(e.amount)}${e.note ? ` — ${e.note}` : ''}\n`;
+          context += `- ${fmtDate(e.date)}: Extra payment ${fmtINR(e.amount)} [${fmtImpactMode(e.impactMode)}]${e.note ? ` — ${e.note}` : ''}\n`;
         } else {
           context += `- ${fmtDate(e.date)}: Rate change to ${e.newAnnualInterestRate}%${e.note ? ` — ${e.note}` : ''}\n`;
         }
@@ -129,8 +157,14 @@ async function buildFullAdvisorContext(userId, options = {}) {
       context += '\n';
     }
 
-    // Summary (current run)
+    // Summary
     context += '### Schedule summary (with events applied)\n';
+    context += `- Initial EMI: ${fmtINR(summary.initialEmi)}\n`;
+    context += `- Current active EMI: ${fmtINR(summary.currentEmi)}\n`;
+    context += `- Final regular EMI: ${fmtINR(summary.finalRegularEmi)}\n`;
+    if (summary.emiRecastCount > 0) {
+      context += `- Total EMI recasts: ${summary.emiRecastCount} (Monthly EMI reduced by ${fmtINR(summary.totalEmiReduction)}/month overall)\n`;
+    }
     context += `- Total interest (lifetime): ${fmtINR(summary.totalInterest)}\n`;
     context += `- Total principal paid: ${fmtINR(summary.totalPrincipalPaid)}\n`;
     context += `- Total extra payments: ${fmtINR(summary.totalExtraPayments)}\n`;
@@ -138,14 +172,26 @@ async function buildFullAdvisorContext(userId, options = {}) {
     context += `- Remaining balance: ${fmtINR(summary.remainingBalance)}\n`;
     context += `- Payoff date: ${fmtDate(summary.payoffDate)}\n\n`;
 
-    // Baseline comparison (vs no extra payments / no rate changes)
+    if (Array.isArray(summary.emiHistory) && summary.emiHistory.length > 0) {
+      context += '### EMI Recast History (Reduce EMI Prepayments)\n';
+      summary.emiHistory.forEach((rec) => {
+        context += `- Period ${rec.period} (${fmtDate(rec.date)}): Prepayment ${fmtINR(rec.prepaymentAmount)} lowered EMI from ${fmtINR(rec.previousEmi)} to ${fmtINR(rec.newEmi)} (saves ${fmtINR(rec.emiSavedPerMonth)}/month across ${rec.remainingMonths} remaining months${rec.negativeAmortizationReset ? '; negative amortization guard reset applied' : ''})\n`;
+      });
+      context += '\n';
+    }
+
+    // Baseline comparison
     if (baselineSummary && comparison) {
       context += '### Comparison vs original schedule (no prepayments)\n';
       context += `- Original total interest: ${fmtINR(comparison.interestOriginal)}\n`;
       context += `- Current total interest: ${fmtINR(comparison.interestWithEvents)}\n`;
       context += `- Interest saved: ${fmtINR(comparison.interestSaved)}\n`;
       context += `- Total paid saved: ${fmtINR(comparison.totalPaidSaved)}\n`;
-      context += `- EMIs saved: ${comparison.monthsSaved} months\n\n`;
+      context += `- EMIs saved (tenure cut): ${comparison.monthsSaved} months\n`;
+      if (comparison.monthlyEmiSaved > 0) {
+        context += `- Monthly EMI cash-flow relief: ${fmtINR(comparison.monthlyEmiSaved)}/month\n`;
+      }
+      context += '\n';
     }
 
     context += '### Full amortization schedule (period-by-period)\n';
@@ -162,7 +208,11 @@ async function buildFullAdvisorContext(userId, options = {}) {
     context += '---\n## ACTIVE VIEW (user is currently on this loan in the UI)\n';
     context += `- Loan name: ${clientContextData.currentLoan.name}\n`;
     if (clientContextData.scheduleSummary) {
-      context += `- Summary from UI: Total interest ${fmtINR(clientContextData.scheduleSummary.totalInterest)}, Payoff ${fmtDate(clientContextData.scheduleSummary.payoffDate)}\n`;
+      const s = clientContextData.scheduleSummary;
+      context += `- Summary from UI: Total interest ${fmtINR(s.totalInterest)}, Current EMI ${fmtINR(s.currentEmi)}, Payoff ${fmtDate(s.payoffDate)}\n`;
+      if (s.totalEmiReduction > 0) {
+        context += `- Monthly EMI relief from recasts: ${fmtINR(s.totalEmiReduction)}/month\n`;
+      }
     }
     if (clientContextData.scheduleComparison) {
       context += `- Interest saved vs baseline: ${fmtINR(clientContextData.scheduleComparison.interestSaved)}, EMIs saved: ${clientContextData.scheduleComparison.monthsSaved}\n`;
@@ -170,11 +220,15 @@ async function buildFullAdvisorContext(userId, options = {}) {
     if (clientContextData.events && clientContextData.events.length > 0) {
       context += '- Recent events from UI:\n';
       clientContextData.events.forEach((e) => {
-        context += `  - ${fmtDate(e.date)}: ${e.type === 'EXTRA_PAYMENT' ? `Extra payment ${fmtINR(e.amount)}` : `Rate change ${e.newAnnualInterestRate}%`}\n`;
+        context += `  - ${fmtDate(e.date)}: ${
+          e.type === 'EXTRA_PAYMENT'
+            ? `Extra payment ${fmtINR(e.amount)} [${fmtImpactMode(e.impactMode)}]`
+            : `Rate change ${e.newAnnualInterestRate}%`
+        }\n`;
       });
     }
     if (clientContextData.dashboard) {
-      context += `- Dashboard: Total debt ${fmtINR(clientContextData.dashboard.totalDebt)}, Debt-free date ${fmtDate(clientContextData.dashboard.debtFreeDate)}\n`;
+      context += `- Dashboard: Total debt ${fmtINR(clientContextData.dashboard.totalDebt)}, Active EMI ${fmtINR(clientContextData.dashboard.totalMonthlyEmi)}, Debt-free date ${fmtDate(clientContextData.dashboard.debtFreeDate)}\n`;
     }
     context += '\n';
   }

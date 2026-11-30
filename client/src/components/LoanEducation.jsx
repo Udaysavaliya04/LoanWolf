@@ -28,6 +28,25 @@ const escapeMoves = [
   { title: 'Review after rate hikes', stat: 'Protect the timeline', text: 'If rates rise, compare the new schedule before accepting a longer tenure.' },
 ];
 
+const prepaymentModes = [
+  {
+    title: 'Reduce Tenure',
+    badge: 'Maximum Interest Savings',
+    accent: '#60a5fa',
+    summary: 'Your monthly EMI stays the same, so more of every future payment hits principal and closes the loan months or years early.',
+    bestFor: 'Stable income, high interest rates, and minimizing total lifetime interest paid to the bank.',
+    ruleOfThumb: 'Almost always wins mathematically unless you invest the freed monthly cash at a higher post-tax return than your loan rate.',
+  },
+  {
+    title: 'Reduce EMI (Loan Recast)',
+    badge: 'Immediate Monthly Cash Flow',
+    accent: '#4ade80',
+    summary: 'Your remaining tenure stays locked, and the bank recalculates a lower monthly EMI on the reduced principal starting next cycle.',
+    bestFor: 'Tight monthly budgets, lowering your EMI-to-income ratio (FOIR), or protecting cash flow before a career/business shift.',
+    ruleOfThumb: 'Saves less lifetime interest than cutting tenure, because your remaining balance stays open for the full original timeline.',
+  },
+];
+
 const myths = [
   { myth: 'Every EMI reduces the loan equally.', truth: 'Early payments usually contain more interest and less principal.' },
   { myth: 'A small rate change barely matters.', truth: 'Even a small increase can change total interest or extend tenure.' },
@@ -184,6 +203,31 @@ function LoanEducation() {
                 <h3>{move.title}</h3>
                 <strong>{move.stat}</strong>
                 <p>{move.text}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="edu-section scroll-reveal">
+          <div className="bento-header edu-section-header">
+            <h2>Reduce Tenure vs. Reduce EMI</h2>
+            <p>Every prepayment gives you two levers: finish faster, or breathe easier every month.</p>
+          </div>
+
+          <div className="edu-split-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))' }}>
+            {prepaymentModes.map((mode) => (
+              <article className="f-card glass-panel edu-split-card" key={mode.title}>
+                <div className="edu-card-topline">
+                  <span style={{ color: mode.accent, fontWeight: 600 }}>{mode.badge}</span>
+                  <strong>{mode.title}</strong>
+                </div>
+                <p style={{ margin: '0.75rem 0', opacity: 0.88 }}>{mode.summary}</p>
+                <p style={{ margin: '0 0 0.5rem 0', fontSize: '0.9rem', opacity: 0.78 }}>
+                  <strong>Best for:</strong> {mode.bestFor}
+                </p>
+                <p style={{ margin: 0, fontSize: '0.85rem', opacity: 0.65 }}>
+                  <strong>Rule of thumb:</strong> {mode.ruleOfThumb}
+                </p>
               </article>
             ))}
           </div>

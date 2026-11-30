@@ -9,12 +9,16 @@ const LoanEventSchema = new mongoose.Schema(
       enum: ['EXTRA_PAYMENT', 'RATE_CHANGE'],
       required: true,
     },
-    amount: { type: Number }, 
-    newAnnualInterestRate: { type: Number }, 
+    amount: { type: Number },
+    impactMode: {
+      type: String,
+      enum: ['REDUCE_TENURE', 'REDUCE_EMI'],
+      default: 'REDUCE_TENURE',
+    },
+    newAnnualInterestRate: { type: Number },
     note: { type: String },
   },
   { timestamps: true }
 );
 
 module.exports = mongoose.model('LoanEvent', LoanEventSchema);
-

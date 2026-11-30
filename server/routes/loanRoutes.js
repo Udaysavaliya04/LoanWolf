@@ -2,7 +2,11 @@ const express = require('express');
 const Loan = require('../models/Loan');
 const LoanEvent = require('../models/LoanEvent');
 const Scenario = require('../models/Scenario');
-const { buildSchedule } = require('../services/amortizationService');
+const {
+  VALID_IMPACT_MODES,
+  buildSchedule,
+  comparePrepaymentModes,
+} = require('../services/amortizationService');
 const requireAuth = require('../middleware/requireAuth');
 
 const router = express.Router();
@@ -12,6 +16,18 @@ function normalizeLoanType(value) {
   if (value == null || value === '') return 'HOME';
   const code = String(value).toUpperCase();
   return LOAN_TYPES.includes(code) ? code : 'OTHER';
+}
+
+function parseImpactModeStrict(value) {
+  if (value == null || value === '') return { valid: true, value: 'REDUCE_TENURE' };
+  const upper = String(value).toUpperCase();
+  if (!VALID_IMPACT_MODES.includes(upper)) {
+    return {
+      valid: false,
+      error: `Invalid impactMode "${value}". Expected one of: ${VALID_IMPACT_MODES.join(', ')}`,
+    };
+  }
+  return { valid: true, value: upper };
 }
 
 router.use(requireAuth);
@@ -49,6 +65,7 @@ router.get('/dashboard', async (req, res) => {
   try {
     const loans = await Loan.find({ ownerId: req.user.id });
     let totalDebt = 0;
+    let totalMonthlyEmi = 0;
     let weightedRateSum = 0;
     let maxPayoffDate = null;
     const now = new Date();
@@ -60,6 +77,7 @@ router.get('/dashboard', async (req, res) => {
 
         let currentBalance = 0;
         let currentRate = Number(loan.annualInterestRate || 0);
+        let activeEmi = Number(data.summary.currentEmi || 0);
 
         if (rows.length > 0) {
           const activeRow = rows.find((row) => {
@@ -71,26 +89,30 @@ router.get('/dashboard', async (req, res) => {
           if (activeRow) {
             currentBalance = Number(activeRow.openingBalance || 0);
             currentRate = Number(activeRow.rateAnnualPct || currentRate);
+            activeEmi = Number(activeRow.emiFixed || activeEmi);
           } else {
             const pastRows = rows.filter((row) => new Date(row.toDate) <= now);
             if (pastRows.length > 0) {
               const lastPast = pastRows[pastRows.length - 1];
               currentBalance = Number(lastPast.closingBalance || 0);
               currentRate = Number(lastPast.rateAnnualPct || currentRate);
+              activeEmi = currentBalance > 0.01 ? Number(lastPast.emiFixed || 0) : 0;
             } else {
               const firstRow = rows[0];
               currentBalance = Number(firstRow.openingBalance || loan.principal || 0);
               currentRate = Number(firstRow.rateAnnualPct || currentRate);
+              activeEmi = Number(firstRow.emiFixed || activeEmi);
             }
           }
         }
 
-        return { summary: data.summary, currentBalance, currentRate };
+        return { summary: data.summary, currentBalance, currentRate, activeEmi };
       })
     );
 
-    results.forEach(({ summary, currentBalance, currentRate }) => {
+    results.forEach(({ summary, currentBalance, currentRate, activeEmi }) => {
       totalDebt += currentBalance;
+      totalMonthlyEmi += activeEmi;
       weightedRateSum += currentBalance * currentRate;
 
       if (summary.payoffDate) {
@@ -105,6 +127,7 @@ router.get('/dashboard', async (req, res) => {
 
     res.json({
       totalDebt,
+      totalMonthlyEmi,
       blendedInterestRate: blendedRate,
       debtFreeDate: maxPayoffDate,
       loanCount: loans.length,
@@ -129,16 +152,24 @@ router.get('/:id', async (req, res) => {
 
 router.post('/:id/events', async (req, res) => {
   try {
-    const { type, date, amount, newAnnualInterestRate, note } = req.body;
+    const { type, date, amount, impactMode, newAnnualInterestRate, note } = req.body;
     const loanId = req.params.id;
     const loan = await Loan.findOne({ _id: loanId, ownerId: req.user.id });
     if (!loan) return res.status(404).json({ message: 'Loan not found' });
+
+    let resolvedImpactMode = 'REDUCE_TENURE';
+    if (type === 'EXTRA_PAYMENT') {
+      const parsed = parseImpactModeStrict(impactMode);
+      if (!parsed.valid) return res.status(400).json({ message: parsed.error });
+      resolvedImpactMode = parsed.value;
+    }
 
     const event = await LoanEvent.create({
       loanId,
       type,
       date,
       amount,
+      impactMode: type === 'EXTRA_PAYMENT' ? resolvedImpactMode : undefined,
       newAnnualInterestRate,
       note,
     });
@@ -191,15 +222,24 @@ router.delete('/:id', async (req, res) => {
 // Update an event
 router.put('/:id/events/:eventId', async (req, res) => {
   try {
-    const { type, date, amount, newAnnualInterestRate, note } = req.body;
+    const { type, date, amount, impactMode, newAnnualInterestRate, note } = req.body;
     const loan = await Loan.findOne({ _id: req.params.id, ownerId: req.user.id });
     if (!loan) return res.status(404).json({ message: 'Loan not found' });
 
     const event = await LoanEvent.findOne({ _id: req.params.eventId, loanId: loan._id });
     if (!event) return res.status(404).json({ message: 'Event not found' });
 
-    event.type = type || event.type;
+    const nextType = type || event.type;
+    event.type = nextType;
     event.date = date || event.date;
+
+    if (nextType === 'EXTRA_PAYMENT' && impactMode !== undefined) {
+      const parsed = parseImpactModeStrict(impactMode);
+      if (!parsed.valid) return res.status(400).json({ message: parsed.error });
+      event.impactMode = parsed.value;
+    } else if (nextType === 'RATE_CHANGE') {
+      event.impactMode = undefined;
+    }
 
     if (amount !== undefined) event.amount = amount;
     if (newAnnualInterestRate !== undefined) event.newAnnualInterestRate = newAnnualInterestRate;
@@ -231,11 +271,34 @@ router.delete('/:id/events/:eventId', async (req, res) => {
 
 router.get('/:id/schedule', async (req, res) => {
   try {
-    const data = await buildSchedule(req.params.id);
+    const loan = await Loan.findOne({ _id: req.params.id, ownerId: req.user.id });
+    if (!loan) return res.status(404).json({ message: 'Loan not found' });
+
+    const data = await buildSchedule(loan._id);
     res.json(data);
   } catch (err) {
     console.error(err);
     res.status(400).json({ message: 'Failed to build schedule', error: err.message });
+  }
+});
+
+// Live side-by-side comparison for Reduce Tenure vs Reduce EMI before saving
+router.post('/:id/prepayment-compare', async (req, res) => {
+  try {
+    const { amount, date, ignoreEventId } = req.body || {};
+    const loan = await Loan.findOne({ _id: req.params.id, ownerId: req.user.id });
+    if (!loan) return res.status(404).json({ message: 'Loan not found' });
+
+    const comparison = await comparePrepaymentModes(loan._id, {
+      amount,
+      date,
+      ignoreEventId: ignoreEventId || null,
+    });
+
+    res.json(comparison);
+  } catch (err) {
+    console.error(err);
+    res.status(400).json({ message: 'Failed to compare prepayment modes', error: err.message });
   }
 });
 
@@ -246,17 +309,23 @@ router.post('/:id/simulate', async (req, res) => {
       return res.status(400).json({ message: 'No scenarios provided' });
     }
 
-    const loanId = req.params.id;
+    const loan = await Loan.findOne({ _id: req.params.id, ownerId: req.user.id });
+    if (!loan) return res.status(404).json({ message: 'Loan not found' });
+    const loanId = loan._id;
 
     const results = await Promise.all(
       scenarios.map(async (sc, index) => {
         const extraEvents = [];
         if (sc.extraLumpSumAmount && sc.extraLumpSumDate) {
+          const parsed = parseImpactModeStrict(sc.impactMode || sc.extraLumpSumImpactMode);
+          if (!parsed.valid) throw new Error(parsed.error);
+
           extraEvents.push({
             loanId,
             type: 'EXTRA_PAYMENT',
             date: sc.extraLumpSumDate,
             amount: sc.extraLumpSumAmount,
+            impactMode: parsed.value,
           });
         }
         if (sc.newAnnualInterestRate && sc.newRateFromDate) {
@@ -272,6 +341,7 @@ router.post('/:id/simulate', async (req, res) => {
         return {
           id: sc.id || String(index),
           name: sc.name || `Scenario ${String.fromCharCode(65 + index)}`,
+          impactMode: sc.impactMode || sc.extraLumpSumImpactMode || 'REDUCE_TENURE',
           summary: data.summary,
           comparison: data.comparison,
         };
@@ -292,32 +362,34 @@ router.get('/:id/scenarios', async (req, res) => {
     const loan = await Loan.findOne({ _id: req.params.id, ownerId: req.user.id });
     if (!loan) return res.status(404).json({ message: 'Loan not found' });
 
-    // Fetch baseline schedules
     const vanilla = await buildSchedule(loan._id, { ignoreDbEvents: true });
     const current = await buildSchedule(loan._id);
 
-    // Fetch saved scenarios
-    const dbScenarios = await Scenario.find({ loanId: loan._id, ownerId: req.user.id }).sort({ createdAt: 1 }).lean();
+    const dbScenarios = await Scenario.find({ loanId: loan._id, ownerId: req.user.id })
+      .sort({ createdAt: 1 })
+      .lean();
 
-    // Dynamically calculate results for each scenario
     const results = await Promise.all(
       dbScenarios.map(async (sc) => {
         const extraEvents = [];
+        const impactMode = sc.impactMode || 'REDUCE_TENURE';
         if (sc.lumpSumAmount && sc.lumpSumDate) {
           extraEvents.push({
             loanId: loan._id,
             type: 'EXTRA_PAYMENT',
             date: sc.lumpSumDate,
             amount: sc.lumpSumAmount,
+            impactMode,
           });
         }
-        
+
         const data = await buildSchedule(loan._id, { extraEvents });
         return {
           _id: sc._id,
           name: sc.name,
           lumpSumAmount: sc.lumpSumAmount,
           lumpSumDate: sc.lumpSumDate,
+          impactMode,
           summary: data.summary,
           comparison: data.comparison,
         };
@@ -343,7 +415,7 @@ router.get('/:id/scenarios', async (req, res) => {
 // Create a scenario
 router.post('/:id/scenarios', async (req, res) => {
   try {
-    const { name, lumpSumAmount, lumpSumDate } = req.body;
+    const { name, lumpSumAmount, lumpSumDate, impactMode } = req.body;
     const loan = await Loan.findOne({ _id: req.params.id, ownerId: req.user.id });
     if (!loan) return res.status(404).json({ message: 'Loan not found' });
 
@@ -351,12 +423,16 @@ router.post('/:id/scenarios', async (req, res) => {
       return res.status(400).json({ message: 'Provide lumpSumAmount and lumpSumDate' });
     }
 
+    const parsed = parseImpactModeStrict(impactMode);
+    if (!parsed.valid) return res.status(400).json({ message: parsed.error });
+
     const scenario = new Scenario({
       loanId: loan._id,
       ownerId: req.user.id,
       name: name || 'Prepayment Scenario',
       lumpSumAmount: Number(lumpSumAmount),
       lumpSumDate: new Date(lumpSumDate),
+      impactMode: parsed.value,
     });
 
     await scenario.save();
@@ -370,12 +446,22 @@ router.post('/:id/scenarios', async (req, res) => {
 // Update a scenario
 router.put('/:id/scenarios/:scenarioId', async (req, res) => {
   try {
-    const { name, lumpSumAmount, lumpSumDate } = req.body;
+    const { name, lumpSumAmount, lumpSumDate, impactMode } = req.body;
     const loan = await Loan.findOne({ _id: req.params.id, ownerId: req.user.id });
     if (!loan) return res.status(404).json({ message: 'Loan not found' });
 
-    const scenario = await Scenario.findOne({ _id: req.params.scenarioId, loanId: loan._id, ownerId: req.user.id });
+    const scenario = await Scenario.findOne({
+      _id: req.params.scenarioId,
+      loanId: loan._id,
+      ownerId: req.user.id,
+    });
     if (!scenario) return res.status(404).json({ message: 'Scenario not found' });
+
+    if (impactMode !== undefined) {
+      const parsed = parseImpactModeStrict(impactMode);
+      if (!parsed.valid) return res.status(400).json({ message: parsed.error });
+      scenario.impactMode = parsed.value;
+    }
 
     if (name !== undefined) scenario.name = name;
     if (lumpSumAmount !== undefined) scenario.lumpSumAmount = Number(lumpSumAmount);
@@ -395,7 +481,11 @@ router.delete('/:id/scenarios/:scenarioId', async (req, res) => {
     const loan = await Loan.findOne({ _id: req.params.id, ownerId: req.user.id });
     if (!loan) return res.status(404).json({ message: 'Loan not found' });
 
-    const scenario = await Scenario.findOneAndDelete({ _id: req.params.scenarioId, loanId: loan._id, ownerId: req.user.id });
+    const scenario = await Scenario.findOneAndDelete({
+      _id: req.params.scenarioId,
+      loanId: loan._id,
+      ownerId: req.user.id,
+    });
     if (!scenario) return res.status(404).json({ message: 'Scenario not found' });
 
     res.json({ message: 'Scenario deleted successfully' });
@@ -407,14 +497,28 @@ router.delete('/:id/scenarios/:scenarioId', async (req, res) => {
 
 router.post('/:id/advice', async (req, res) => {
   try {
-    const { targetPayoffDate, extraPerMonth, extraPerYear, paymentMonth, paymentDay } = req.body || {};
-    const loanId = req.params.id;
+    const {
+      targetPayoffDate,
+      extraPerMonth,
+      extraPerYear,
+      paymentMonth,
+      paymentDay,
+      impactMode,
+    } = req.body || {};
+
+    const loan = await Loan.findOne({ _id: req.params.id, ownerId: req.user.id });
+    if (!loan) return res.status(404).json({ message: 'Loan not found' });
+    const loanId = loan._id;
 
     if (!targetPayoffDate && !extraPerMonth && !extraPerYear) {
       return res.status(400).json({
         message: 'Provide either targetPayoffDate, extraPerYear or extraPerMonth',
       });
     }
+
+    const parsedMode = parseImpactModeStrict(impactMode);
+    if (!parsedMode.valid) return res.status(400).json({ message: parsedMode.error });
+    const resolvedMode = parsedMode.value;
 
     const base = await buildSchedule(loanId);
 
@@ -423,32 +527,44 @@ router.post('/:id/advice', async (req, res) => {
       if (!Number.isFinite(extra) || extra <= 0) {
         return res.status(400).json({ message: 'extraPerMonth must be positive number' });
       }
-      const withExtra = await buildSchedule(loanId, { extraPerMonth: extra });
+      const withExtra = await buildSchedule(loanId, {
+        extraPerMonth: extra,
+        impactMode: resolvedMode,
+      });
 
       const tips = [];
-      const savedInterest = withExtra.comparison.interestSaved;
-      const monthsSaved = withExtra.comparison.monthsSaved;
+      const savedInterest = base.summary.totalInterest - withExtra.summary.totalInterest;
+      const monthsSaved = base.schedule.length - withExtra.schedule.length;
 
-      tips.push(
-        `If you add ₹${Math.round(extra).toLocaleString('en-IN')} every month as extra principal, ` +
-          `you can save about ₹${Math.round(savedInterest).toLocaleString(
-            'en-IN'
-          )} in interest and close roughly ${monthsSaved} EMIs earlier (vs staying on the current track).`
-      );
-
-      if (monthsSaved > 0 && base.summary.payoffDate && withExtra.summary.payoffDate) {
+      if (resolvedMode === 'REDUCE_EMI') {
+        const emiDrop = Math.max(0, base.summary.finalRegularEmi - withExtra.summary.finalRegularEmi);
         tips.push(
-          `Your payoff date would move from ${new Date(
-            base.summary.payoffDate
-          ).toLocaleDateString()} to about ${new Date(
-            withExtra.summary.payoffDate
-          ).toLocaleDateString()}.`
+          `Adding ₹${Math.round(extra).toLocaleString('en-IN')} every month with EMI Reduction ` +
+            `gradually steps your EMI down by up to ₹${Math.round(emiDrop).toLocaleString('en-IN')}/month ` +
+            `and saves roughly ₹${Math.round(savedInterest).toLocaleString('en-IN')} in total interest.`
         );
+      } else {
+        tips.push(
+          `If you add ₹${Math.round(extra).toLocaleString('en-IN')} every month as extra principal, ` +
+            `you can save about ₹${Math.round(savedInterest).toLocaleString('en-IN')} in interest ` +
+            `and close roughly ${monthsSaved} EMIs earlier (vs staying on the current track).`
+        );
+
+        if (monthsSaved > 0 && base.summary.payoffDate && withExtra.summary.payoffDate) {
+          tips.push(
+            `Your payoff date would move from ${new Date(
+              base.summary.payoffDate
+            ).toLocaleDateString()} to about ${new Date(
+              withExtra.summary.payoffDate
+            ).toLocaleDateString()}.`
+          );
+        }
       }
 
       return res.json({
         mode: 'extraPerMonth',
-        input: { extraPerMonth: extra },
+        impactMode: resolvedMode,
+        input: { extraPerMonth: extra, impactMode: resolvedMode },
         baseSummary: base.summary,
         baseComparison: base.comparison,
         withExtraSummary: withExtra.summary,
@@ -463,43 +579,62 @@ router.post('/:id/advice', async (req, res) => {
         return res.status(400).json({ message: 'extraPerYear must be positive number' });
       }
 
-      const m = paymentMonth ? Number(paymentMonth) : (base.loan.startDate ? new Date(base.loan.startDate).getMonth() + 1 : 1);
-      const d = paymentDay ? Number(paymentDay) : (base.loan.startDate ? new Date(base.loan.startDate).getDate() : 1);
+      const m = paymentMonth
+        ? Number(paymentMonth)
+        : base.loan.startDate
+        ? new Date(base.loan.startDate).getMonth() + 1
+        : 1;
+      const d = paymentDay
+        ? Number(paymentDay)
+        : base.loan.startDate
+        ? new Date(base.loan.startDate).getDate()
+        : 1;
 
       const withExtra = await buildSchedule(loanId, {
         extraPerYear: extra,
         paymentMonth: m,
         paymentDay: d,
+        impactMode: resolvedMode,
       });
 
       const tips = [];
-      const savedInterest = withExtra.comparison.interestSaved;
-      const monthsSaved = withExtra.comparison.monthsSaved;
+      const savedInterest = base.summary.totalInterest - withExtra.summary.totalInterest;
+      const monthsSaved = base.schedule.length - withExtra.schedule.length;
       const dateStr = `${d.toString().padStart(2, '0')}/${m.toString().padStart(2, '0')}`;
 
-      tips.push(
-        `If you add ₹${Math.round(extra).toLocaleString('en-IN')} every year on ${dateStr} as extra principal, ` +
-          `you can save about ₹${Math.round(savedInterest).toLocaleString(
-            'en-IN'
-          )} in interest and close roughly ${monthsSaved} EMIs earlier (vs staying on the current track).`
-      );
-
-      if (monthsSaved > 0 && base.summary.payoffDate && withExtra.summary.payoffDate) {
+      if (resolvedMode === 'REDUCE_EMI') {
+        const emiDrop = Math.max(0, base.summary.finalRegularEmi - withExtra.summary.finalRegularEmi);
         tips.push(
-          `Your payoff date would move from ${new Date(
-            base.summary.payoffDate
-          ).toLocaleDateString()} to about ${new Date(
-            withExtra.summary.payoffDate
-          ).toLocaleDateString()}.`
+          `Adding ₹${Math.round(extra).toLocaleString('en-IN')} every year on ${dateStr} with EMI Reduction ` +
+            `cuts your monthly EMI by up to ₹${Math.round(emiDrop).toLocaleString('en-IN')}/month over time ` +
+            `and saves roughly ₹${Math.round(savedInterest).toLocaleString('en-IN')} in total interest.`
         );
+      } else {
+        tips.push(
+          `If you add ₹${Math.round(extra).toLocaleString('en-IN')} every year on ${dateStr} as extra principal, ` +
+            `you can save about ₹${Math.round(savedInterest).toLocaleString('en-IN')} in interest ` +
+            `and close roughly ${monthsSaved} EMIs earlier (vs staying on the current track).`
+        );
+
+        if (monthsSaved > 0 && base.summary.payoffDate && withExtra.summary.payoffDate) {
+          tips.push(
+            `Your payoff date would move from ${new Date(
+              base.summary.payoffDate
+            ).toLocaleDateString()} to about ${new Date(
+              withExtra.summary.payoffDate
+            ).toLocaleDateString()}.`
+          );
+        }
       }
 
       return res.json({
         mode: 'extraPerYear',
+        impactMode: resolvedMode,
         input: {
           extraPerYear: extra,
           paymentMonth: m,
           paymentDay: d,
+          impactMode: resolvedMode,
         },
         baseSummary: base.summary,
         baseComparison: base.comparison,
@@ -533,8 +668,16 @@ router.post('/:id/advice', async (req, res) => {
       });
     }
 
-    const m = paymentMonth ? Number(paymentMonth) : (base.loan.startDate ? new Date(base.loan.startDate).getMonth() + 1 : 1);
-    const d = paymentDay ? Number(paymentDay) : (base.loan.startDate ? new Date(base.loan.startDate).getDate() : 1);
+    const m = paymentMonth
+      ? Number(paymentMonth)
+      : base.loan.startDate
+      ? new Date(base.loan.startDate).getMonth() + 1
+      : 1;
+    const d = paymentDay
+      ? Number(paymentDay)
+      : base.loan.startDate
+      ? new Date(base.loan.startDate).getDate()
+      : 1;
 
     let low = 1000;
     let high = base.loan.principal ? base.loan.principal * 2 : 10_000_000;
@@ -548,6 +691,7 @@ router.post('/:id/advice', async (req, res) => {
         extraPerYear: mid,
         paymentMonth: m,
         paymentDay: d,
+        impactMode: 'REDUCE_TENURE',
       });
       const simPayoff = sim.summary.payoffDate ? new Date(sim.summary.payoffDate) : null;
 
@@ -579,6 +723,7 @@ router.post('/:id/advice', async (req, res) => {
       extraPerYear: roundedExtra,
       paymentMonth: m,
       paymentDay: d,
+      impactMode: 'REDUCE_TENURE',
     });
 
     const dateStr = `${d.toString().padStart(2, '0')}/${m.toString().padStart(2, '0')}`;

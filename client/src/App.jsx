@@ -76,6 +76,7 @@ const EMPTY_EVENT_FORM = {
   type: 'EXTRA_PAYMENT',
   date: '',
   amount: '',
+  impactMode: 'REDUCE_TENURE',
   newAnnualInterestRate: '',
   note: '',
 };
@@ -193,7 +194,15 @@ function App() {
   const [yearlyHover, setYearlyHover] = useState(null);
   const [scenarios, setScenarios] = useState([]);
   const [scenariosBaseline, setScenariosBaseline] = useState({ vanilla: null, current: null });
-  const [scenarioForm, setScenarioForm] = useState({ name: '', lumpSumAmount: '', lumpSumDate: '' });
+  const [scenarioForm, setScenarioForm] = useState({
+    name: '',
+    lumpSumAmount: '',
+    lumpSumDate: '',
+    impactMode: 'REDUCE_TENURE',
+  });
+  const [eventCompare, setEventCompare] = useState(null);
+  const [eventCompareLoading, setEventCompareLoading] = useState(false);
+  const [advisorImpactMode, setAdvisorImpactMode] = useState('REDUCE_TENURE');
   const [editingScenarioId, setEditingScenarioId] = useState(null);
   const [loadingScenarios, setLoadingScenarios] = useState(false);
   const [advisorMode, setAdvisorMode] = useState('chat'); 
@@ -369,6 +378,48 @@ async function fetchLoans() {
       setScenariosBaseline({ vanilla: null, current: null });
     }
   }, [selectedLoanId]);
+
+  useEffect(() => {
+    if (
+      !selectedLoanId ||
+      eventForm.type !== 'EXTRA_PAYMENT' ||
+      !eventForm.date ||
+      !(Number(eventForm.amount) > 0)
+    ) {
+      setEventCompare(null);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setEventCompareLoading(true);
+      try {
+        const res = await fetch(withBase(`/api/loans/${selectedLoanId}/prepayment-compare`), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          signal: controller.signal,
+          body: JSON.stringify({
+            amount: Number(eventForm.amount),
+            date: eventForm.date,
+          }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setEventCompare(data);
+        }
+      } catch (err) {
+        if (err.name !== 'AbortError') console.error(err);
+      } finally {
+        setEventCompareLoading(false);
+      }
+    }, 300);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [selectedLoanId, eventForm.type, eventForm.amount, eventForm.date]);
 
   useEffect(() => {
     if (selectedLoanId && loans.length > 0) {
@@ -732,6 +783,10 @@ async function fetchLoans() {
         type: eventForm.type,
         date: eventForm.date,
         amount: eventForm.amount ? Number(eventForm.amount) : undefined,
+        impactMode:
+          eventForm.type === 'EXTRA_PAYMENT'
+            ? eventForm.impactMode || 'REDUCE_TENURE'
+            : undefined,
         newAnnualInterestRate: eventForm.newAnnualInterestRate
           ? Number(eventForm.newAnnualInterestRate)
           : undefined,
@@ -748,6 +803,7 @@ async function fetchLoans() {
         throw new Error(err.message || 'Failed to add event');
       }
       setEventForm(EMPTY_EVENT_FORM);
+      setEventCompare(null);
       await fetchLoanDetails(selectedLoanId);
       await loadSchedule(selectedLoanId);
       await fetchScenarios(selectedLoanId);
@@ -919,6 +975,15 @@ async function fetchLoans() {
           ['Term', `${Number(scheduleData.loan?.termMonths || 0).toLocaleString()} months`],
           ['Start Date', formatDate(scheduleData.loan?.startDate)],
         ],
+        [
+          ['Initial EMI', formatPdfAmount(scheduleData.summary.initialEmi || 0)],
+          [
+            scheduleData.summary.emiRecastCount > 0 ? 'Recast EMI' : 'Monthly EMI',
+            scheduleData.summary.emiRecastCount > 0
+              ? `${formatPdfAmount(scheduleData.summary.finalRegularEmi || 0)} (-${formatPdfAmount(scheduleData.summary.totalEmiReduction || 0)}/mo)`
+              : formatPdfAmount(scheduleData.summary.currentEmi || 0),
+          ],
+        ],
       ];
 
       const leftX = marginX;
@@ -998,6 +1063,13 @@ async function fetchLoans() {
           marginX + 280,
           cursorY + 56
         );
+        if ((scheduleData.summary.totalEmiReduction || 0) > 0) {
+          pdf.text(
+            `EMI reduced by: ${formatPdfAmount(scheduleData.summary.totalEmiReduction)}/mo (${scheduleData.summary.emiRecastCount} recast${scheduleData.summary.emiRecastCount === 1 ? '' : 's'})`,
+            marginX + 510,
+            cursorY + 56
+          );
+        }
 
         cursorY += 105;
       }
@@ -1041,8 +1113,10 @@ async function fetchLoans() {
         didParseCell: (data) => {
           if (data.section === 'body') {
             const originalRow = scheduleData.schedule[data.row.index];
-            if (originalRow && originalRow.extraPayment > 0) {
-              data.cell.styles.fillColor = [243, 244, 246]; // soft monochrome silver gray
+            if (originalRow?.recastTriggered) {
+              data.cell.styles.fillColor = [236, 253, 245]; // soft emerald tint for EMI recast
+            } else if (originalRow && originalRow.extraPayment > 0) {
+              data.cell.styles.fillColor = [243, 244, 246]; // soft silver gray for tenure cut
             }
           }
         },
@@ -1331,7 +1405,12 @@ async function fetchLoans() {
         throw new Error(err.message || 'Failed to save scenario');
       }
 
-      setScenarioForm({ name: '', lumpSumAmount: '', lumpSumDate: '' });
+      setScenarioForm({
+        name: '',
+        lumpSumAmount: '',
+        lumpSumDate: '',
+        impactMode: 'REDUCE_TENURE',
+      });
       setEditingScenarioId(null);
       await fetchScenarios(selectedLoanId);
     } catch (err) {
@@ -1408,6 +1487,10 @@ async function fetchLoans() {
         type: updatedEvent.type,
         date: updatedEvent.date,
         amount: updatedEvent.type === 'EXTRA_PAYMENT' ? Number(updatedEvent.amount) : undefined,
+        impactMode:
+          updatedEvent.type === 'EXTRA_PAYMENT'
+            ? updatedEvent.impactMode || 'REDUCE_TENURE'
+            : undefined,
         newAnnualInterestRate: updatedEvent.type === 'RATE_CHANGE' ? Number(updatedEvent.newAnnualInterestRate) : undefined,
         note: updatedEvent.note || undefined,
       };
@@ -1449,6 +1532,7 @@ async function fetchLoans() {
       body.extraPerYear = val;
       body.paymentMonth = advisorPaymentMonth;
       body.paymentDay = advisorPaymentDay;
+      body.impactMode = advisorImpactMode;
     } else {
       if (!advisorTargetDate) {
         setError('Pick a target payoff date.');
@@ -1950,19 +2034,83 @@ async function fetchLoans() {
                   />
                 </div>
                 {eventForm.type === 'EXTRA_PAYMENT' && (
-                  <div className="form-row">
-                    <label>Extra payment (₹)</label>
-                    <input
-                      type="number"
-                      name="amount"
-                      value={eventForm.amount}
-                      onChange={handleEventInputChange}
-                      min="0"
-                      step="0.01"
-                      placeholder='e.g. 2,00,000'
-                      required
-                    />
-                  </div>
+                  <>
+                    <div className="form-row">
+                      <label>Extra payment (₹)</label>
+                      <input
+                        type="number"
+                        name="amount"
+                        value={eventForm.amount}
+                        onChange={handleEventInputChange}
+                        min="0"
+                        step="0.01"
+                        placeholder="e.g. 2,00,000"
+                        required
+                      />
+                    </div>
+
+                    <div className="form-row">
+                      <label>Prepayment impact</label>
+                      <div className="impact-mode-toggle" role="radiogroup" aria-label="Prepayment impact mode">
+                        <button
+                          type="button"
+                          className={`impact-mode-btn${eventForm.impactMode === 'REDUCE_TENURE' ? ' active' : ''}`}
+                          onClick={() => setEventForm((prev) => ({ ...prev, impactMode: 'REDUCE_TENURE' }))}
+                        >
+                          <strong>Reduce Tenure</strong>
+                          <span>Keep EMI same · Max interest saved</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`impact-mode-btn${eventForm.impactMode === 'REDUCE_EMI' ? ' active' : ''}`}
+                          onClick={() => setEventForm((prev) => ({ ...prev, impactMode: 'REDUCE_EMI' }))}
+                        >
+                          <strong>Reduce EMI</strong>
+                          <span>Keep tenure same · Lower monthly EMI</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {(eventCompareLoading || eventCompare) && (
+                      <div className="prepay-compare-strip">
+                        {eventCompareLoading && !eventCompare ? (
+                          <div className="prepay-compare-loading">Simulating Reduce Tenure vs Reduce EMI…</div>
+                        ) : (
+                          eventCompare && (
+                            <>
+                              <div className="prepay-compare-grid">
+                                <div
+                                  className={`prepay-compare-col${eventForm.impactMode === 'REDUCE_TENURE' ? ' selected' : ''}`}
+                                  onClick={() => setEventForm((prev) => ({ ...prev, impactMode: 'REDUCE_TENURE' }))}
+                                >
+                                  <span className="prepay-compare-label">Reduce Tenure</span>
+                                  <strong>{formatMoney(Math.max(0, eventCompare.reduceTenure.interestSaved))} saved</strong>
+                                  <small>
+                                    Cuts {Math.max(0, eventCompare.reduceTenure.monthsSaved)} EMIs · EMI stays {formatMoney(eventCompare.reduceTenure.emi)}
+                                  </small>
+                                </div>
+                                <div
+                                  className={`prepay-compare-col${eventForm.impactMode === 'REDUCE_EMI' ? ' selected' : ''}`}
+                                  onClick={() => setEventForm((prev) => ({ ...prev, impactMode: 'REDUCE_EMI' }))}
+                                >
+                                  <span className="prepay-compare-label">Reduce EMI</span>
+                                  <strong>-{formatMoney(eventCompare.reduceEmi.monthlyEmiSaved)}/mo</strong>
+                                  <small>
+                                    New EMI {formatMoney(eventCompare.reduceEmi.newEmi)} · Saves {formatMoney(Math.max(0, eventCompare.reduceEmi.interestSaved))} int.
+                                  </small>
+                                </div>
+                              </div>
+                              {eventCompare.tradeoff.extraInterestCostOfReducingEmi > 0 && (
+                                <div className="prepay-compare-footnote">
+                                  Reducing EMI frees {formatMoney(eventCompare.tradeoff.monthlyCashflowGained)}/mo immediately, at an extra {formatMoney(eventCompare.tradeoff.extraInterestCostOfReducingEmi)} lifetime interest vs cutting tenure.
+                                </div>
+                              )}
+                            </>
+                          )
+                        )}
+                      </div>
+                    )}
+                  </>
                 )}
                 {eventForm.type === 'RATE_CHANGE' && (
                   <div className="form-row">
@@ -2012,7 +2160,22 @@ async function fetchLoans() {
                       {events.map((ev) => (
                         <tr key={ev._id}>
                           <td>{formatDate(ev.date)}</td>
-                          <td>{ev.type === 'EXTRA_PAYMENT' ? 'Extra payment' : 'Rate change'}</td>
+                          <td>
+                            {ev.type === 'EXTRA_PAYMENT' ? (
+                              <div className="event-type-cell">
+                                <span>Extra payment</span>
+                                <span
+                                  className={`impact-pill ${
+                                    ev.impactMode === 'REDUCE_EMI' ? 'impact-pill-emi' : 'impact-pill-tenure'
+                                  }`}
+                                >
+                                  {ev.impactMode === 'REDUCE_EMI' ? 'Reduce EMI' : 'Reduce Tenure'}
+                                </span>
+                              </div>
+                            ) : (
+                              'Rate change'
+                            )}
+                          </td>
                           <td>
                             {ev.type === 'EXTRA_PAYMENT' && ev.amount != null
                               ? `${formatMoney(ev.amount)}`
@@ -2166,6 +2329,27 @@ async function fetchLoans() {
               </div>
             )}
 
+            {scheduleData.summary.emiRecastCount > 0 && (
+              <div className="emi-recast-banner">
+                <div className="emi-recast-stat">
+                  <span>Initial EMI</span>
+                  <strong>{formatMoney(scheduleData.summary.initialEmi)}</strong>
+                </div>
+                <div className="emi-recast-stat">
+                  <span>Recast EMI</span>
+                  <strong>{formatMoney(scheduleData.summary.finalRegularEmi)}</strong>
+                </div>
+                <div className="emi-recast-stat emi-recast-stat-highlight">
+                  <span>Monthly Relief</span>
+                  <strong>-{formatMoney(scheduleData.summary.totalEmiReduction)}/mo</strong>
+                </div>
+                <div className="emi-recast-stat">
+                  <span>Recasts Applied</span>
+                  <strong>{scheduleData.summary.emiRecastCount}</strong>
+                </div>
+              </div>
+            )}
+
             <div className="charts-row">
               <div className="chart-card">
                 <div className="chart-card-header">
@@ -2290,18 +2474,46 @@ async function fetchLoans() {
 
                     return scheduleData.schedule.map((row) => {
                       const isTippingPoint = row.period === tippingPeriod;
+                      const rowClass = [
+                        isTippingPoint ? 'tipping-point-highlight' : '',
+                        row.recastTriggered ? 'recast-row-highlight' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ');
+
                       return (
-                        <tr
-                          key={row.period}
-                          className={isTippingPoint ? 'tipping-point-highlight' : ''}
-                        >
+                        <tr key={row.period} className={rowClass}>
                           <td>{row.period}</td>
                           <td>{formatDate(row.fromDate)}</td>
                           <td>{formatDate(row.toDate)}</td>
                           <td>{formatMoney(row.openingBalance)}</td>
-                          <td>{formatMoney(row.extraPayment)}</td>
+                          <td>
+                            <div>{formatMoney(row.extraPayment)}</div>
+                            {row.extraPayment > 0 && row.prepaymentImpactMode && (
+                              <span
+                                className={`table-micro-badge ${
+                                  row.prepaymentImpactMode === 'REDUCE_EMI'
+                                    ? 'impact-pill-emi'
+                                    : 'impact-pill-tenure'
+                                }`}
+                              >
+                                {row.prepaymentImpactMode === 'REDUCE_EMI'
+                                  ? 'EMI Cut'
+                                  : row.prepaymentImpactMode === 'MIXED'
+                                    ? 'Mixed'
+                                    : 'Tenure Cut'}
+                              </span>
+                            )}
+                          </td>
                           <td>{row.rateAnnualPct.toFixed(2)}%</td>
-                          <td>{formatMoney(row.emiFixed)}</td>
+                          <td>
+                            <div>{formatMoney(row.emiFixed)}</div>
+                            {row.recastTriggered && (
+                              <span className="table-micro-badge impact-pill-emi">
+                                Next: {formatMoney(row.emiAfterRecast)} (-{formatMoney(row.emiReduction)})
+                              </span>
+                            )}
+                          </td>
                           <td>{formatMoney(row.interest)}</td>
                           <td>{formatMoney(row.principalComponent)}</td>
                           <td>{formatMoney(row.closingBalance)}</td>
@@ -2332,7 +2544,12 @@ async function fetchLoans() {
                   className="secondary-btn"
                   onClick={() => {
                     setEditingScenarioId(null);
-                    setScenarioForm({ name: '', lumpSumAmount: '', lumpSumDate: '' });
+                    setScenarioForm({
+        name: '',
+        lumpSumAmount: '',
+        lumpSumDate: '',
+        impactMode: 'REDUCE_TENURE',
+      });
                   }}
                 >
                   Cancel
@@ -2382,6 +2599,25 @@ async function fetchLoans() {
                     required
                   />
                 </div>
+                <div style={{ flex: '1 1 250px' }} className="form-row">
+                  <label>Prepayment Strategy</label>
+                  <div className="impact-mode-toggle impact-mode-toggle-compact">
+                    <button
+                      type="button"
+                      className={`impact-mode-btn${scenarioForm.impactMode === 'REDUCE_TENURE' ? ' active' : ''}`}
+                      onClick={() => setScenarioForm((prev) => ({ ...prev, impactMode: 'REDUCE_TENURE' }))}
+                    >
+                      <strong>Reduce Tenure</strong>
+                    </button>
+                    <button
+                      type="button"
+                      className={`impact-mode-btn${scenarioForm.impactMode === 'REDUCE_EMI' ? ' active' : ''}`}
+                      onClick={() => setScenarioForm((prev) => ({ ...prev, impactMode: 'REDUCE_EMI' }))}
+                    >
+                      <strong>Reduce EMI</strong>
+                    </button>
+                  </div>
+                </div>
               </form>
             </div>
 
@@ -2395,7 +2631,7 @@ async function fetchLoans() {
                       <th>Total Interest</th>
                       <th>Interest Saved</th>
                       <th>Projected Payoff</th>
-                      <th>Tenure Saved</th>
+                      <th>Tenure / EMI Impact</th>
                       <th style={{ textAlign: 'center' }}>Actions</th>
                     </tr>
                   </thead>
@@ -2450,53 +2686,82 @@ async function fetchLoans() {
                         </td>
                       </tr>
                     ) : (
-                      scenarios.map((sc) => (
-                        <tr key={sc._id} className="row-custom">
-                          <td>
-                            <strong>{sc.name}</strong>
-                          </td>
-                          <td>
-                            {formatMoney(sc.lumpSumAmount)} on {formatDate(sc.lumpSumDate)}
-                          </td>
-                          <td>{formatMoney(sc.summary.totalInterest)}</td>
-                          <td>
-                            <strong>{formatMoney(Math.max(0, sc.comparison.interestSaved))}</strong>
-                          </td>
-                          <td>
-                            {sc.summary.payoffDate ? formatDate(sc.summary.payoffDate) : 'Not fully repaid'}
-                          </td>
-                          <td>
-                            {Math.max(0, sc.comparison.monthsSaved) > 0
-                              ? `${Math.max(0, sc.comparison.monthsSaved)} months`
-                              : '-'}
-                          </td>
-                          <td className="events-actions-cell" style={{ display: 'flex', gap: '0.4rem', justifyContent: 'center' }}>
-                            <button
-                              type="button"
-                              className="action-btn edit"
-                              onClick={() => {
-                                setEditingScenarioId(sc._id);
-                                setScenarioForm({
-                                  name: sc.name,
-                                  lumpSumAmount: sc.lumpSumAmount,
-                                  lumpSumDate: sc.lumpSumDate ? sc.lumpSumDate.split('T')[0] : '',
-                                });
-                              }}
-                              title="Edit Scenario"
-                            >
-                              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.5 2.5a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4Z"/></svg>
-                            </button>
-                            <button
-                              type="button"
-                              className="action-btn delete"
-                              onClick={() => handleDeleteScenario(sc._id)}
-                              title="Delete Scenario"
-                            >
-                              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path fill="none" d="M10 11v6m4-6v6m5-11v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                            </button>
-                          </td>
-                        </tr>
-                      ))
+                      scenarios.map((sc) => {
+                        const isReduceEmi = sc.impactMode === 'REDUCE_EMI';
+                        const baseEmi = scenariosBaseline.current?.summary?.finalRegularEmi || sc.summary.initialEmi;
+                        const emiDrop = Math.max(0, baseEmi - (sc.summary.finalRegularEmi || baseEmi));
+
+                        return (
+                          <tr key={sc._id} className="row-custom">
+                            <td>
+                              <strong>{sc.name}</strong>
+                              <div>
+                                <span
+                                  className={`impact-pill ${
+                                    isReduceEmi ? 'impact-pill-emi' : 'impact-pill-tenure'
+                                  }`}
+                                >
+                                  {isReduceEmi ? 'Reduce EMI' : 'Reduce Tenure'}
+                                </span>
+                              </div>
+                            </td>
+                            <td>
+                              {formatMoney(sc.lumpSumAmount)} on {formatDate(sc.lumpSumDate)}
+                            </td>
+                            <td>{formatMoney(sc.summary.totalInterest)}</td>
+                            <td>
+                              <strong>{formatMoney(Math.max(0, sc.comparison.interestSaved))}</strong>
+                            </td>
+                            <td>
+                              {sc.summary.payoffDate ? formatDate(sc.summary.payoffDate) : 'Not fully repaid'}
+                            </td>
+                            <td>
+                              {isReduceEmi ? (
+                                emiDrop > 0 ? (
+                                  <div>
+                                    <strong>-{formatMoney(emiDrop)}/mo</strong>
+                                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                                      New EMI {formatMoney(sc.summary.finalRegularEmi)}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  '-'
+                                )
+                              ) : Math.max(0, sc.comparison.monthsSaved) > 0 ? (
+                                `${Math.max(0, sc.comparison.monthsSaved)} months`
+                              ) : (
+                                '-'
+                              )}
+                            </td>
+                            <td className="events-actions-cell" style={{ display: 'flex', gap: '0.4rem', justifyContent: 'center' }}>
+                              <button
+                                type="button"
+                                className="action-btn edit"
+                                onClick={() => {
+                                  setEditingScenarioId(sc._id);
+                                  setScenarioForm({
+                                    name: sc.name,
+                                    lumpSumAmount: sc.lumpSumAmount,
+                                    lumpSumDate: sc.lumpSumDate ? sc.lumpSumDate.split('T')[0] : '',
+                                    impactMode: sc.impactMode || 'REDUCE_TENURE',
+                                  });
+                                }}
+                                title="Edit Scenario"
+                              >
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.5 2.5a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4Z"/></svg>
+                              </button>
+                              <button
+                                type="button"
+                                className="action-btn delete"
+                                onClick={() => handleDeleteScenario(sc._id)}
+                                title="Delete Scenario"
+                              >
+                                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path fill="none" d="M10 11v6m4-6v6m5-11v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                 </table>
@@ -2579,12 +2844,14 @@ async function fetchLoans() {
                       date: e.date,
                       type: e.type,
                       amount: e.amount,
+                      impactMode: e.impactMode || 'REDUCE_TENURE',
                       newAnnualInterestRate: e.newAnnualInterestRate,
                       note: e.note,
                     })),
                     dashboard: dashboardData
                       ? {
                           totalDebt: dashboardData.totalDebt,
+                          totalMonthlyEmi: dashboardData.totalMonthlyEmi,
                           blendedInterestRate: dashboardData.blendedInterestRate,
                           debtFreeDate: dashboardData.debtFreeDate,
                           loanCount: dashboardData.loanCount,
@@ -2662,6 +2929,25 @@ async function fetchLoans() {
                         max="31"
                         placeholder="e.g. 15"
                       />
+                    </div>
+                  </div>
+                  <div className="form-row">
+                    <label>Apply surplus toward</label>
+                    <div className="impact-mode-toggle impact-mode-toggle-compact">
+                      <button
+                        type="button"
+                        className={`impact-mode-btn${advisorImpactMode === 'REDUCE_TENURE' ? ' active' : ''}`}
+                        onClick={() => setAdvisorImpactMode('REDUCE_TENURE')}
+                      >
+                        <strong>Reduce Tenure</strong>
+                      </button>
+                      <button
+                        type="button"
+                        className={`impact-mode-btn${advisorImpactMode === 'REDUCE_EMI' ? ' active' : ''}`}
+                        onClick={() => setAdvisorImpactMode('REDUCE_EMI')}
+                      >
+                        <strong>Reduce EMI</strong>
+                      </button>
                     </div>
                   </div>
                 </div>
@@ -2783,35 +3069,53 @@ async function fetchLoans() {
                       </p>
                     )}
 
-                  {advisorResult.summaryWithExtra && advisorResult.comparisonWithExtra && (
-                    <div className="advisor-summary-grid">
-                      <div>
-                        <div className="chart-card-subtitle">Interest saved</div>
+                  {(() => {
+                    const resSummary =
+                      advisorResult.summaryWithExtra || advisorResult.withExtraSummary;
+                    const resComparison =
+                      advisorResult.comparisonWithExtra || advisorResult.withExtraComparison;
+                    if (!resSummary || !resComparison) return null;
+
+                    const isEmiMode = advisorResult.impactMode === 'REDUCE_EMI';
+                    const emiDrop = Math.max(
+                      0,
+                      (advisorResult.baseSummary?.finalRegularEmi || 0) -
+                        (resSummary.finalRegularEmi || 0)
+                    );
+
+                    return (
+                      <div className="advisor-summary-grid">
                         <div>
-                          {formatMoney(
-                            Math.max(0, advisorResult.comparisonWithExtra.interestSaved || 0)
-                          )}
+                          <div className="chart-card-subtitle">Interest saved</div>
+                          <div>
+                            {formatMoney(Math.max(0, resComparison.interestSaved || 0))}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="chart-card-subtitle">
+                            {isEmiMode ? 'Max EMI relief' : 'EMIs saved'}
+                          </div>
+                          <div>
+                            {isEmiMode
+                              ? `-${formatMoney(emiDrop)}/mo`
+                              : Math.max(0, resComparison.monthsSaved || 0).toLocaleString()}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="chart-card-subtitle">
+                            {isEmiMode ? 'Lowest projected EMI' : 'New payoff date'}
+                          </div>
+                          <div>
+                            {isEmiMode
+                              ? formatMoney(resSummary.finalRegularEmi || 0)
+                              : resSummary.payoffDate
+                                ? formatDate(resSummary.payoffDate)
+                                : 'Not fully repaid'}
+                          </div>
                         </div>
                       </div>
-                      <div>
-                        <div className="chart-card-subtitle">EMIs saved</div>
-                        <div>
-                          {Math.max(
-                            0,
-                            advisorResult.comparisonWithExtra.monthsSaved || 0
-                          ).toLocaleString()}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="chart-card-subtitle">New payoff date</div>
-                        <div>
-                          {advisorResult.summaryWithExtra.payoffDate
-                            ? formatDate(advisorResult.summaryWithExtra.payoffDate)
-                            : 'Not fully repaid'}
-                        </div>
-                      </div>
-                    </div>
-                  )}
+                    );
+                  })()}
 
                   {Array.isArray(advisorResult.tips) && advisorResult.tips.length > 0 && (
                     <ul className="advisor-tip-list">
@@ -2901,6 +3205,9 @@ async function fetchLoans() {
       {editingEvent && (
         <EditEventModal
           event={editingEvent}
+          loanId={selectedLoanId}
+          apiBase={API_BASE}
+          formatMoney={formatMoney}
           onSave={handleSaveEvent}
           onCancel={() => setEditingEvent(null)}
         />
