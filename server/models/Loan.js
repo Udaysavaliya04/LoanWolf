@@ -12,6 +12,12 @@ const LoanSchema = new mongoose.Schema(
     annualInterestRate: { type: Number, required: true }, 
     termMonths: { type: Number, required: true },
     startDate: { type: Date, required: true },
+    contractualEmi: { type: Number, default: null },
+    interestCalculationMethod: {
+      type: String,
+      enum: ['MONTHLY_REST', 'DAILY_365'],
+      default: 'MONTHLY_REST',
+    },
     ownerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     createdAt: { type: Date, default: Date.now },
   },

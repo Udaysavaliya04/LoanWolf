@@ -55,7 +55,11 @@ function inferRemainingMonths(balance, currentEmi, monthlyRate, fallbackRemainin
   const nExact = Decimal.ln(ratio).div(Decimal.ln(monthlyRate.plus(1)));
 
   // 0.01-month tolerance prevents 2-decimal rounding dust (e.g. 228.00001) from ceiling to 229
-  const remainingMonths = Math.max(1, nExact.minus(0.01).ceil().toNumber());
+  // Guard: only apply epsilon when nExact > 1.005 so genuine 1.01-1.99 months don't under-count
+  const remainingMonths =
+    nExact.gt(1.005) && nExact.minus(nExact.floor()).lt(0.015)
+      ? Math.max(1, nExact.floor().toNumber())
+      : Math.max(1, nExact.ceil().toNumber());
   return { remainingMonths, negativeAmortizationReset: false };
 }
 
@@ -69,31 +73,52 @@ function addMonths(date, months) {
   return d;
 }
 
-function buildBaselineScheduleForLoan(loan) {
+function resolveEventStatus(ev, today) {
+  const explicit = ev.status ? String(ev.status).toUpperCase() : null;
+  if (explicit === 'CANCELLED' || explicit === 'COMPLETED' || explicit === 'PLANNED') {
+    return explicit;
+  }
+  return new Date(ev.date) <= today ? 'COMPLETED' : 'PLANNED';
+}
+
+function buildBaselineScheduleForLoan(loan, asOfDate = null) {
   let balance = new Decimal(loan.principal);
   const startDate = loan.startDate;
   const termMonths = loan.termMonths;
   const currentAnnualRate = new Decimal(loan.annualInterestRate);
+  const interestMethod = loan.interestCalculationMethod === 'DAILY_365' ? 'DAILY_365' : 'MONTHLY_REST';
 
-  const fixedMonthlyPayment = calculateMonthlyPayment(balance, currentAnnualRate, termMonths);
+  const theoreticalMonthlyPayment = calculateMonthlyPayment(balance, currentAnnualRate, termMonths);
+  const hasContractualEmi =
+    typeof loan.contractualEmi === 'number' &&
+    Number.isFinite(loan.contractualEmi) &&
+    loan.contractualEmi > 0;
+  const fixedMonthlyPayment = hasContractualEmi
+    ? new Decimal(loan.contractualEmi)
+    : theoreticalMonthlyPayment;
 
   const schedule = [];
   let totalInterest = new Decimal(0);
   let totalPrincipalPaid = new Decimal(0);
   const maxMonths = termMonths * 2 || 600;
-  const today = new Date();
+  const today = asOfDate ? new Date(asOfDate) : new Date();
 
   for (let i = 1; i <= maxMonths && balance.gt(0.01); i++) {
     const periodStartBalance = balance;
     const fromDate = addMonths(startDate, i - 1);
     const toDate = addMonths(startDate, i);
+    const totalDays = Math.max(1, Math.round((toDate.getTime() - fromDate.getTime()) / 86400000));
 
     const monthlyRate = currentAnnualRate.div(100).div(12);
-    const interest = periodStartBalance
-      .times(monthlyRate)
-      .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+    const rawInterest =
+      interestMethod === 'DAILY_365'
+        ? periodStartBalance.times(currentAnnualRate.div(100).div(365)).times(totalDays)
+        : periodStartBalance.times(monthlyRate);
+    const interest = rawInterest.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
 
-    let principalComponent = fixedMonthlyPayment.minus(interest);
+    let principalComponent = fixedMonthlyPayment
+      .minus(interest)
+      .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
     if (principalComponent.lt(0)) {
       principalComponent = new Decimal(0);
     }
@@ -116,6 +141,7 @@ function buildBaselineScheduleForLoan(loan) {
     schedule.push({
       period: i,
       tranType,
+      isProjected: tranType === 'Proj',
       fromDate,
       toDate,
       rateAnnualPct: currentAnnualRate.toNumber(),
@@ -138,6 +164,9 @@ function buildBaselineScheduleForLoan(loan) {
     totalExtraPayments: 0,
     totalPaid: totalPrincipalPaid.plus(totalInterest).toNumber(),
     remainingBalance: balance.toNumber(),
+    theoreticalEmi: theoreticalMonthlyPayment.toNumber(),
+    contractualEmi: hasContractualEmi ? Number(loan.contractualEmi) : null,
+    emiSource: hasContractualEmi ? 'CONTRACTUAL' : 'CALCULATED',
     initialEmi: fixedMonthlyPayment.toNumber(),
     currentEmi: fixedMonthlyPayment.toNumber(),
     finalRegularEmi: fixedMonthlyPayment.toNumber(),
@@ -158,16 +187,36 @@ function buildBaselineScheduleForLoan(loan) {
  * Used by both buildSchedule() and unit/verification scripts without requiring MongoDB.
  */
 function computeScheduleFromData(loan, rawEvents = [], options = {}) {
-  const events = [...rawEvents].sort(
-    (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-  );
+  const today = options.asOfDate ? new Date(options.asOfDate) : new Date();
+  const interestMethod =
+    options.interestCalculationMethod ||
+    (loan.interestCalculationMethod === 'DAILY_365' ? 'DAILY_365' : 'MONTHLY_REST');
+
+  const events = [...rawEvents]
+    .filter((e) => resolveEventStatus(e, today) !== 'CANCELLED')
+    .sort((a, b) => {
+      const diff = new Date(a.date).getTime() - new Date(b.date).getTime();
+      if (diff !== 0) return diff;
+      // RATE_CHANGE before EXTRA_PAYMENT on the exact same timestamp
+      if (a.type === 'RATE_CHANGE' && b.type !== 'RATE_CHANGE') return -1;
+      if (a.type !== 'RATE_CHANGE' && b.type === 'RATE_CHANGE') return 1;
+      return 0;
+    });
 
   let balance = new Decimal(loan.principal);
   let currentAnnualRate = new Decimal(loan.annualInterestRate);
   const startDate = loan.startDate;
   const termMonths = loan.termMonths;
 
-  const initialMonthlyPayment = calculateMonthlyPayment(balance, currentAnnualRate, termMonths);
+  const theoreticalMonthlyPayment = calculateMonthlyPayment(balance, currentAnnualRate, termMonths);
+  const hasContractualEmi =
+    typeof loan.contractualEmi === 'number' &&
+    Number.isFinite(loan.contractualEmi) &&
+    loan.contractualEmi > 0;
+  const initialMonthlyPayment = hasContractualEmi
+    ? new Decimal(loan.contractualEmi)
+    : theoreticalMonthlyPayment;
+
   let activeMonthlyPayment = initialMonthlyPayment;
   let lowestEmi = initialMonthlyPayment;
   let recastTargetEndPeriod = null;
@@ -177,9 +226,10 @@ function computeScheduleFromData(loan, rawEvents = [], options = {}) {
   let totalInterest = new Decimal(0);
   let totalPrincipalPaid = new Decimal(0);
   let totalExtraPayments = new Decimal(0);
+  let completedExtraPayments = new Decimal(0);
+  let plannedExtraPayments = new Decimal(0);
 
   const maxMonths = termMonths * 2 || 600;
-  const today = new Date();
 
   const recurringExtra = options.extraPerMonth
     ? new Decimal(options.extraPerMonth)
@@ -196,44 +246,123 @@ function computeScheduleFromData(loan, rawEvents = [], options = {}) {
     const periodStartBalance = balance;
     const fromDate = addMonths(startDate, i - 1);
     const toDate = addMonths(startDate, i);
+    const totalDays = Math.max(1, Math.round((toDate.getTime() - fromDate.getTime()) / 86400000));
     const emiAppliedThisPeriod = activeMonthlyPayment;
 
-    const eventsThisPeriod = events.filter((e) => {
-      const evDate = new Date(e.date);
-      return evDate >= fromDate && evDate < toDate;
-    });
+    const eventsThisPeriod = events
+      .filter((e) => {
+        const evDate = new Date(e.date);
+        return evDate >= fromDate && evDate < toDate;
+      })
+      .map((e) => {
+        const evDate = new Date(e.date);
+        const dayOffset = Math.max(
+          0,
+          Math.min(totalDays - 1, Math.floor((evDate.getTime() - fromDate.getTime()) / 86400000))
+        );
+        return { ev: e, dayOffset, status: resolveEventStatus(e, today) };
+      });
 
-    // Step 1: Apply RATE_CHANGE events effective in this period
-    for (const ev of eventsThisPeriod.filter((e) => e.type === 'RATE_CHANGE')) {
-      if (typeof ev.newAnnualInterestRate === 'number') {
+    let workingBalance = periodStartBalance;
+    let tenureExtra = new Decimal(0);
+    let emiExtra = new Decimal(0);
+    let periodCompletedExtra = new Decimal(0);
+    let periodPlannedExtra = new Decimal(0);
+
+    // Step 1: Apply events occurring on day 0 (first day of period) BEFORE interest calculation
+    for (const item of eventsThisPeriod.filter((x) => x.dayOffset === 0)) {
+      const { ev, status } = item;
+      if (ev.type === 'RATE_CHANGE' && typeof ev.newAnnualInterestRate === 'number') {
         currentAnnualRate = new Decimal(ev.newAnnualInterestRate);
         recastTargetEndPeriod = null;
+      } else if (ev.type === 'EXTRA_PAYMENT' && typeof ev.amount === 'number' && ev.amount > 0) {
+        const applied = Decimal.min(workingBalance, new Decimal(ev.amount));
+        workingBalance = workingBalance.minus(applied);
+        const mode = normalizeImpactMode(ev.impactMode);
+        if (mode === 'REDUCE_EMI') {
+          emiExtra = emiExtra.plus(applied);
+        } else {
+          tenureExtra = tenureExtra.plus(applied);
+        }
+        if (status === 'COMPLETED') {
+          periodCompletedExtra = periodCompletedExtra.plus(applied);
+        } else {
+          periodPlannedExtra = periodPlannedExtra.plus(applied);
+        }
       }
     }
 
-    // Step 2: Regular monthly interest and principal from active EMI
-    const monthlyRate = currentAnnualRate.div(100).div(12);
-    const interest = periodStartBalance
-      .times(monthlyRate)
-      .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+    // Step 2: Calculate interest across [0, totalDays) accounting for any mid-period events
+    let cursorDay = 0;
+    let accruedInterest = new Decimal(0);
 
-    let principalComponent = emiAppliedThisPeriod.minus(interest);
+    for (const item of eventsThisPeriod.filter((x) => x.dayOffset > 0)) {
+      const { ev, dayOffset, status } = item;
+      if (dayOffset > cursorDay) {
+        const segDays = dayOffset - cursorDay;
+        const segInterest =
+          interestMethod === 'DAILY_365'
+            ? workingBalance.times(currentAnnualRate.div(100).div(365)).times(segDays)
+            : workingBalance
+                .times(currentAnnualRate.div(100).div(12))
+                .times(segDays)
+                .div(totalDays);
+        accruedInterest = accruedInterest.plus(segInterest);
+        cursorDay = dayOffset;
+      }
+
+      if (ev.type === 'RATE_CHANGE' && typeof ev.newAnnualInterestRate === 'number') {
+        currentAnnualRate = new Decimal(ev.newAnnualInterestRate);
+        recastTargetEndPeriod = null;
+      } else if (ev.type === 'EXTRA_PAYMENT' && typeof ev.amount === 'number' && ev.amount > 0) {
+        const applied = Decimal.min(workingBalance, new Decimal(ev.amount));
+        workingBalance = workingBalance.minus(applied);
+        const mode = normalizeImpactMode(ev.impactMode);
+        if (mode === 'REDUCE_EMI') {
+          emiExtra = emiExtra.plus(applied);
+        } else {
+          tenureExtra = tenureExtra.plus(applied);
+        }
+        if (status === 'COMPLETED') {
+          periodCompletedExtra = periodCompletedExtra.plus(applied);
+        } else {
+          periodPlannedExtra = periodPlannedExtra.plus(applied);
+        }
+      }
+    }
+
+    const remainingDays = totalDays - cursorDay;
+    if (remainingDays > 0) {
+      const segInterest =
+        interestMethod === 'DAILY_365'
+          ? workingBalance.times(currentAnnualRate.div(100).div(365)).times(remainingDays)
+          : workingBalance
+              .times(currentAnnualRate.div(100).div(12))
+              .times(remainingDays)
+              .div(totalDays);
+      accruedInterest = accruedInterest.plus(segInterest);
+    }
+
+    const monthlyRate = currentAnnualRate.div(100).div(12);
+    const interest = accruedInterest.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+
+    // Step 3: Regular EMI principal component (clamped for Final EMI & negative amortization)
+    let principalComponent = emiAppliedThisPeriod
+      .minus(interest)
+      .toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
     if (principalComponent.lt(0)) {
       principalComponent = new Decimal(0);
     }
-
-    // Step 3: Partition prepayments into REDUCE_TENURE vs REDUCE_EMI
-    let tenureExtra = new Decimal(0);
-    let emiExtra = new Decimal(0);
-
-    if (recurringExtra.gt(0)) {
-      if (recurringImpactMode === 'REDUCE_EMI') {
-        emiExtra = emiExtra.plus(recurringExtra);
-      } else {
-        tenureExtra = tenureExtra.plus(recurringExtra);
-      }
+    if (principalComponent.gt(workingBalance)) {
+      principalComponent = workingBalance;
     }
+    workingBalance = workingBalance.minus(principalComponent);
 
+    // Step 4: Recurring simulation/advisor extra payments (applied after regular EMI)
+    let scheduledExtra = new Decimal(0);
+    if (recurringExtra.gt(0)) {
+      scheduledExtra = scheduledExtra.plus(recurringExtra);
+    }
     if (extraPerYear && extraPerYear.gt(0)) {
       const targetDate1 = new Date(fromDate.getFullYear(), payMonth - 1, payDay);
       const targetDate2 = new Date(toDate.getFullYear(), payMonth - 1, payDay);
@@ -241,42 +370,28 @@ function computeScheduleFromData(loan, rawEvents = [], options = {}) {
         (targetDate1 >= fromDate && targetDate1 < toDate) ||
         (targetDate2 >= fromDate && targetDate2 < toDate)
       ) {
-        if (recurringImpactMode === 'REDUCE_EMI') {
-          emiExtra = emiExtra.plus(extraPerYear);
-        } else {
-          tenureExtra = tenureExtra.plus(extraPerYear);
-        }
+        scheduledExtra = scheduledExtra.plus(extraPerYear);
+      }
+    }
+    if (scheduledExtra.gt(0) && workingBalance.gt(0)) {
+      const appliedScheduled = Decimal.min(workingBalance, scheduledExtra);
+      workingBalance = workingBalance.minus(appliedScheduled);
+      if (recurringImpactMode === 'REDUCE_EMI') {
+        emiExtra = emiExtra.plus(appliedScheduled);
+      } else {
+        tenureExtra = tenureExtra.plus(appliedScheduled);
+      }
+      if (toDate <= today) {
+        periodCompletedExtra = periodCompletedExtra.plus(appliedScheduled);
+      } else {
+        periodPlannedExtra = periodPlannedExtra.plus(appliedScheduled);
       }
     }
 
-    for (const ev of eventsThisPeriod.filter((e) => e.type === 'EXTRA_PAYMENT')) {
-      if (typeof ev.amount === 'number' && ev.amount > 0) {
-        const mode = normalizeImpactMode(ev.impactMode);
-        if (mode === 'REDUCE_EMI') {
-          emiExtra = emiExtra.plus(ev.amount);
-        } else {
-          tenureExtra = tenureExtra.plus(ev.amount);
-        }
-      }
-    }
-
-    let extraPayment = tenureExtra.plus(emiExtra);
+    const extraPayment = tenureExtra.plus(emiExtra);
     let totalPaymentThisPeriod = principalComponent.plus(interest).plus(extraPayment);
 
-    // Step 4: Payoff clamp if principal + extra exceeds remaining balance
-    if (principalComponent.plus(extraPayment).gt(periodStartBalance)) {
-      const newPrincipalComponent = periodStartBalance.minus(extraPayment);
-      if (newPrincipalComponent.lt(0)) {
-        extraPayment = periodStartBalance;
-        principalComponent = new Decimal(0);
-      } else {
-        principalComponent = newPrincipalComponent;
-      }
-      totalPaymentThisPeriod = principalComponent.plus(interest).plus(extraPayment);
-    }
-
-    balance = periodStartBalance.minus(principalComponent).minus(extraPayment);
-    balance = balance.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+    balance = workingBalance.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
     if (balance.lt(0)) balance = new Decimal(0);
 
     if (tenureExtra.gt(0)) {
@@ -304,36 +419,45 @@ function computeScheduleFromData(loan, rawEvents = [], options = {}) {
     let negativeAmortizationReset = false;
 
     if (emiExtra.gt(0) && balance.gt(0.01)) {
-      // Snapshot balance after regular principal & any same-month REDUCE_TENURE cut
-      const balanceBeforeEmiRecast = Decimal.max(
-        0,
-        periodStartBalance.minus(principalComponent).minus(tenureExtra)
-      );
+      let targetRemainingMonths;
+      let negAmortReset = false;
 
-      const contractualRemaining = termMonths - i > 0 ? termMonths - i : 12;
-      const inferred = inferRemainingMonths(
-        balanceBeforeEmiRecast,
-        emiAppliedThisPeriod,
-        monthlyRate,
-        contractualRemaining
-      );
+      if (recastTargetEndPeriod !== null && recastTargetEndPeriod > i) {
+        targetRemainingMonths = recastTargetEndPeriod - i;
+      } else {
+        // Snapshot balance after regular principal & any same-month REDUCE_TENURE cut
+        const balanceBeforeEmiRecast = Decimal.max(
+          0,
+          periodStartBalance.minus(principalComponent).minus(tenureExtra)
+        );
 
-      if (inferred.remainingMonths > 0) {
+        const contractualRemaining = termMonths - i > 0 ? termMonths - i : 12;
+        const inferred = inferRemainingMonths(
+          balanceBeforeEmiRecast,
+          emiAppliedThisPeriod,
+          monthlyRate,
+          contractualRemaining
+        );
+        targetRemainingMonths = inferred.remainingMonths;
+        negAmortReset = inferred.negativeAmortizationReset;
+      }
+
+      if (targetRemainingMonths > 0) {
         const recalculatedEmi = calculateMonthlyPayment(
           balance,
           currentAnnualRate,
-          inferred.remainingMonths
+          targetRemainingMonths
         );
 
         recastTriggered = true;
         emiBeforeRecast = emiAppliedThisPeriod.toNumber();
         emiAfterRecast = recalculatedEmi.toNumber();
         emiReduction = Decimal.max(0, emiAppliedThisPeriod.minus(recalculatedEmi)).toNumber();
-        recastRemainingMonths = inferred.remainingMonths;
-        negativeAmortizationReset = inferred.negativeAmortizationReset;
+        recastRemainingMonths = targetRemainingMonths;
+        negativeAmortizationReset = negAmortReset;
 
         activeMonthlyPayment = recalculatedEmi;
-        recastTargetEndPeriod = i + inferred.remainingMonths;
+        recastTargetEndPeriod = i + targetRemainingMonths;
         if (recalculatedEmi.lt(lowestEmi)) {
           lowestEmi = recalculatedEmi;
         }
@@ -364,12 +488,15 @@ function computeScheduleFromData(loan, rawEvents = [], options = {}) {
     totalInterest = totalInterest.plus(interest);
     totalPrincipalPaid = totalPrincipalPaid.plus(principalComponent);
     totalExtraPayments = totalExtraPayments.plus(extraPayment);
+    completedExtraPayments = completedExtraPayments.plus(periodCompletedExtra);
+    plannedExtraPayments = plannedExtraPayments.plus(periodPlannedExtra);
 
     const tranType = toDate <= today ? 'Amrt' : 'Proj';
 
     schedule.push({
       period: i,
       tranType,
+      isProjected: tranType === 'Proj',
       fromDate,
       toDate,
       rateAnnualPct: currentAnnualRate.toNumber(),
@@ -393,6 +520,43 @@ function computeScheduleFromData(loan, rawEvents = [], options = {}) {
     });
   }
 
+  // Compute actual outstanding balance as of `today` (only COMPLETED prepayments up to `today`)
+  let actualOutstandingBalance = Number(loan.principal);
+  if (schedule.length > 0) {
+    const firstFrom = new Date(schedule[0].fromDate);
+    if (today < firstFrom) {
+      actualOutstandingBalance = Number(loan.principal);
+    } else {
+      const activeTodayRow = schedule.find(
+        (row) => new Date(row.fromDate) <= today && new Date(row.toDate) > today
+      );
+      if (activeTodayRow) {
+        let actualBal = new Decimal(activeTodayRow.openingBalance);
+        const rowFrom = new Date(activeTodayRow.fromDate);
+        for (const ev of events) {
+          if (
+            ev.type === 'EXTRA_PAYMENT' &&
+            typeof ev.amount === 'number' &&
+            ev.amount > 0 &&
+            resolveEventStatus(ev, today) === 'COMPLETED'
+          ) {
+            const evDate = new Date(ev.date);
+            if (evDate >= rowFrom && evDate <= today) {
+              actualBal = Decimal.max(0, actualBal.minus(ev.amount));
+            }
+          }
+        }
+        actualOutstandingBalance = actualBal.toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toNumber();
+      } else {
+        const pastRows = schedule.filter((row) => new Date(row.toDate) <= today);
+        actualOutstandingBalance =
+          pastRows.length > 0
+            ? pastRows[pastRows.length - 1].closingBalance
+            : Number(loan.principal);
+      }
+    }
+  }
+
   // Determine the EMI active as of today (for KPI cards)
   const activeTodayRow =
     schedule.find((row) => new Date(row.fromDate) <= today && new Date(row.toDate) > today) ||
@@ -407,8 +571,16 @@ function computeScheduleFromData(loan, rawEvents = [], options = {}) {
     totalInterest: totalInterest.toNumber(),
     totalPrincipalPaid: totalPrincipalPaid.toNumber(),
     totalExtraPayments: totalExtraPayments.toNumber(),
+    completedExtraPayments: completedExtraPayments.toNumber(),
+    plannedExtraPayments: plannedExtraPayments.toNumber(),
     totalPaid: totalPrincipalPaid.plus(totalInterest).plus(totalExtraPayments).toNumber(),
     remainingBalance: balance.toNumber(),
+    actualOutstandingBalance,
+    projectedOutstandingBalance: balance.toNumber(),
+    theoreticalEmi: theoreticalMonthlyPayment.toNumber(),
+    contractualEmi: hasContractualEmi ? Number(loan.contractualEmi) : null,
+    emiSource: hasContractualEmi ? 'CONTRACTUAL' : 'CALCULATED',
+    interestCalculationMethod: interestMethod,
     initialEmi: initialMonthlyPayment.toNumber(),
     currentEmi: currentEmiDecimal.toNumber(),
     finalRegularEmi: activeMonthlyPayment.toNumber(),
@@ -421,7 +593,7 @@ function computeScheduleFromData(loan, rawEvents = [], options = {}) {
       balance.lte(0.01) && schedule.length > 0 ? schedule[schedule.length - 1].toDate : null,
   };
 
-  const baseline = buildBaselineScheduleForLoan(loan);
+  const baseline = buildBaselineScheduleForLoan(loan, today);
 
   const comparison = (() => {
     const interestOriginal = baseline.summary.totalInterest;

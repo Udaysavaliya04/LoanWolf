@@ -70,6 +70,7 @@ const EMPTY_LOAN_FORM = {
   annualInterestRate: '',
   termMonths: '',
   startDate: '',
+  contractualEmi: '',
 };
 
 const EMPTY_EVENT_FORM = {
@@ -692,6 +693,7 @@ async function fetchLoans() {
       annualInterestRate: loan.annualInterestRate,
       termMonths: loan.termMonths,
       startDate: loan.startDate ? loan.startDate.split('T')[0] : '',
+      contractualEmi: loan.contractualEmi || '',
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -712,6 +714,7 @@ async function fetchLoans() {
         annualInterestRate: Number(loanForm.annualInterestRate),
         termMonths: Number(loanForm.termMonths),
         startDate: loanForm.startDate,
+        contractualEmi: loanForm.contractualEmi ? Number(loanForm.contractualEmi) : null,
       };
       const res = await fetch(withBase('/api/loans'), {
         method: 'POST',
@@ -746,6 +749,7 @@ async function fetchLoans() {
         annualInterestRate: Number(loanForm.annualInterestRate),
         termMonths: Number(loanForm.termMonths),
         startDate: loanForm.startDate,
+        contractualEmi: loanForm.contractualEmi ? Number(loanForm.contractualEmi) : null,
       };
       
       const res = await fetch(withBase(`/api/loans/${editingLoanId}`), {
@@ -1875,6 +1879,18 @@ async function fetchLoans() {
                 required
               />
             </div>
+            <div className="form-row">
+              <label>Actual / Contractual EMI (optional)</label>
+              <input
+                type="number"
+                name="contractualEmi"
+                value={loanForm.contractualEmi}
+                onChange={handleLoanInputChange}
+                min="1"
+                step="0.01"
+                placeholder="Leave blank to auto-calculate"
+              />
+            </div>
             <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.8rem' }}>
               <button type="submit" className="primary-btn" style={{ width: '100%' }}>
                 {editingLoanId ? 'Update loan' : 'Save loan'}
@@ -2157,9 +2173,28 @@ async function fetchLoans() {
                       </tr>
                     </thead>
                     <tbody>
-                      {events.map((ev) => (
+                      {events.map((ev) => {
+                        const resolvedStatus =
+                          ev.status ||
+                          (new Date(ev.date) <= new Date() ? 'COMPLETED' : 'PLANNED');
+                        return (
                         <tr key={ev._id}>
-                          <td>{formatDate(ev.date)}</td>
+                          <td>
+                            {formatDate(ev.date)}
+                            <span
+                              className="table-micro-badge"
+                              style={{
+                                marginLeft: '0.4rem',
+                                opacity: resolvedStatus === 'CANCELLED' ? 0.6 : 0.9,
+                              }}
+                            >
+                              {resolvedStatus === 'COMPLETED'
+                                ? 'Completed'
+                                : resolvedStatus === 'CANCELLED'
+                                  ? 'Cancelled'
+                                  : 'Planned'}
+                            </span>
+                          </td>
                           <td>
                             {ev.type === 'EXTRA_PAYMENT' ? (
                               <div className="event-type-cell">
@@ -2195,7 +2230,8 @@ async function fetchLoans() {
                             </div>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

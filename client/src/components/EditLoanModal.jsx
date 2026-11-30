@@ -7,6 +7,7 @@ const EditLoanModal = ({ loan, onSave, onCancel }) => {
     annualInterestRate: loan?.annualInterestRate || '',
     termMonths: loan?.termMonths || '',
     startDate: loan?.startDate ? loan.startDate.split('T')[0] : '',
+    contractualEmi: loan?.contractualEmi || '',
   });
 
   const handleChange = (e) => {
@@ -83,6 +84,18 @@ const EditLoanModal = ({ loan, onSave, onCancel }) => {
               value={formData.startDate}
               onChange={handleChange}
               required
+            />
+          </div>
+          <div className="form-row">
+            <label>Actual / Contractual EMI (optional)</label>
+            <input
+              type="number"
+              name="contractualEmi"
+              value={formData.contractualEmi}
+              onChange={handleChange}
+              min="1"
+              step="0.01"
+              placeholder="Leave blank to auto-calculate"
             />
           </div>
           <div className="form-actions" style={{ display: 'flex', gap: '1rem', marginTop: '1rem', justifyContent: 'flex-end' }}>

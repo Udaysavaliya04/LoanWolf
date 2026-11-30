@@ -34,7 +34,20 @@ router.use(requireAuth);
 
 router.post('/', async (req, res) => {
   try {
-    const { name, loanType, principal, annualInterestRate, termMonths, startDate } = req.body;
+    const {
+      name,
+      loanType,
+      principal,
+      annualInterestRate,
+      termMonths,
+      startDate,
+      contractualEmi,
+      interestCalculationMethod,
+    } = req.body;
+    const parsedContractualEmi =
+      contractualEmi !== undefined && contractualEmi !== null && contractualEmi !== ''
+        ? Number(contractualEmi)
+        : null;
     const loan = await Loan.create({
       name,
       loanType: normalizeLoanType(loanType),
@@ -42,6 +55,12 @@ router.post('/', async (req, res) => {
       annualInterestRate,
       termMonths,
       startDate,
+      contractualEmi:
+        Number.isFinite(parsedContractualEmi) && parsedContractualEmi > 0
+          ? parsedContractualEmi
+          : null,
+      interestCalculationMethod:
+        interestCalculationMethod === 'DAILY_365' ? 'DAILY_365' : 'MONTHLY_REST',
       ownerId: req.user.id,
     });
     res.status(201).json(loan);
@@ -75,7 +94,10 @@ router.get('/dashboard', async (req, res) => {
         const data = await buildSchedule(loan._id);
         const rows = data.schedule || [];
 
-        let currentBalance = 0;
+        let currentBalance =
+          typeof data.summary.actualOutstandingBalance === 'number'
+            ? data.summary.actualOutstandingBalance
+            : Number(loan.principal || 0);
         let currentRate = Number(loan.annualInterestRate || 0);
         let activeEmi = Number(data.summary.currentEmi || 0);
 
@@ -87,19 +109,16 @@ router.get('/dashboard', async (req, res) => {
           });
 
           if (activeRow) {
-            currentBalance = Number(activeRow.openingBalance || 0);
             currentRate = Number(activeRow.rateAnnualPct || currentRate);
             activeEmi = Number(activeRow.emiFixed || activeEmi);
           } else {
             const pastRows = rows.filter((row) => new Date(row.toDate) <= now);
             if (pastRows.length > 0) {
               const lastPast = pastRows[pastRows.length - 1];
-              currentBalance = Number(lastPast.closingBalance || 0);
               currentRate = Number(lastPast.rateAnnualPct || currentRate);
               activeEmi = currentBalance > 0.01 ? Number(lastPast.emiFixed || 0) : 0;
             } else {
               const firstRow = rows[0];
-              currentBalance = Number(firstRow.openingBalance || loan.principal || 0);
               currentRate = Number(firstRow.rateAnnualPct || currentRate);
               activeEmi = Number(firstRow.emiFixed || activeEmi);
             }
@@ -152,7 +171,7 @@ router.get('/:id', async (req, res) => {
 
 router.post('/:id/events', async (req, res) => {
   try {
-    const { type, date, amount, impactMode, newAnnualInterestRate, note } = req.body;
+    const { type, date, amount, impactMode, newAnnualInterestRate, status, note } = req.body;
     const loanId = req.params.id;
     const loan = await Loan.findOne({ _id: loanId, ownerId: req.user.id });
     if (!loan) return res.status(404).json({ message: 'Loan not found' });
@@ -164,6 +183,12 @@ router.post('/:id/events', async (req, res) => {
       resolvedImpactMode = parsed.value;
     }
 
+    const validStatuses = ['COMPLETED', 'PLANNED', 'CANCELLED'];
+    const resolvedStatus =
+      status && validStatuses.includes(String(status).toUpperCase())
+        ? String(status).toUpperCase()
+        : null;
+
     const event = await LoanEvent.create({
       loanId,
       type,
@@ -171,6 +196,7 @@ router.post('/:id/events', async (req, res) => {
       amount,
       impactMode: type === 'EXTRA_PAYMENT' ? resolvedImpactMode : undefined,
       newAnnualInterestRate,
+      status: resolvedStatus,
       note,
     });
     res.status(201).json(event);
@@ -183,7 +209,16 @@ router.post('/:id/events', async (req, res) => {
 // Update a loan
 router.put('/:id', async (req, res) => {
   try {
-    const { name, loanType, principal, annualInterestRate, termMonths, startDate } = req.body;
+    const {
+      name,
+      loanType,
+      principal,
+      annualInterestRate,
+      termMonths,
+      startDate,
+      contractualEmi,
+      interestCalculationMethod,
+    } = req.body;
     const loan = await Loan.findOne({ _id: req.params.id, ownerId: req.user.id });
 
     if (!loan) return res.status(404).json({ message: 'Loan not found' });
@@ -194,6 +229,18 @@ router.put('/:id', async (req, res) => {
     if (annualInterestRate !== undefined) loan.annualInterestRate = annualInterestRate;
     if (termMonths !== undefined) loan.termMonths = termMonths;
     if (startDate !== undefined) loan.startDate = startDate;
+    if (contractualEmi !== undefined) {
+      if (contractualEmi === null || contractualEmi === '') {
+        loan.contractualEmi = null;
+      } else {
+        const parsed = Number(contractualEmi);
+        loan.contractualEmi = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+      }
+    }
+    if (interestCalculationMethod !== undefined) {
+      loan.interestCalculationMethod =
+        interestCalculationMethod === 'DAILY_365' ? 'DAILY_365' : 'MONTHLY_REST';
+    }
 
     await loan.save();
     res.json(loan);
@@ -222,7 +269,7 @@ router.delete('/:id', async (req, res) => {
 // Update an event
 router.put('/:id/events/:eventId', async (req, res) => {
   try {
-    const { type, date, amount, impactMode, newAnnualInterestRate, note } = req.body;
+    const { type, date, amount, impactMode, newAnnualInterestRate, status, note } = req.body;
     const loan = await Loan.findOne({ _id: req.params.id, ownerId: req.user.id });
     if (!loan) return res.status(404).json({ message: 'Loan not found' });
 
@@ -243,6 +290,13 @@ router.put('/:id/events/:eventId', async (req, res) => {
 
     if (amount !== undefined) event.amount = amount;
     if (newAnnualInterestRate !== undefined) event.newAnnualInterestRate = newAnnualInterestRate;
+    if (status !== undefined) {
+      const validStatuses = ['COMPLETED', 'PLANNED', 'CANCELLED'];
+      event.status =
+        status && validStatuses.includes(String(status).toUpperCase())
+          ? String(status).toUpperCase()
+          : null;
+    }
     event.note = note !== undefined ? note : event.note;
 
     await event.save();

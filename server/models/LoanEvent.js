@@ -16,6 +16,11 @@ const LoanEventSchema = new mongoose.Schema(
       default: 'REDUCE_TENURE',
     },
     newAnnualInterestRate: { type: Number },
+    status: {
+      type: String,
+      enum: ['COMPLETED', 'PLANNED', 'CANCELLED'],
+      default: null,
+    },
     note: { type: String },
   },
   { timestamps: true }
