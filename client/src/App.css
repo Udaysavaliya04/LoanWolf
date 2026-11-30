@@ -2735,9 +2735,8 @@ html {
   filter: blur(0);
 }
 @media (max-width: 640px) {
-  .ph-badge {
-    width: 180px;
-    height: auto;
+  .ph-badge-wrapper {
+    display: none;
   }
 }
 
