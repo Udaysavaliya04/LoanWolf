@@ -176,10 +176,12 @@ const EditEventModal = ({
               </div>
 
               <div className="form-row">
-                <label>Prepayment Impact</label>
+                <label>Prepayment Impact (choose one)</label>
                 <div className="impact-mode-toggle" role="radiogroup" aria-label="Prepayment impact mode">
                   <button
                     type="button"
+                    role="radio"
+                    aria-checked={formData.impactMode === 'REDUCE_TENURE'}
                     className={`impact-mode-btn${formData.impactMode === 'REDUCE_TENURE' ? ' active' : ''}`}
                     onClick={() => setFormData((prev) => ({ ...prev, impactMode: 'REDUCE_TENURE' }))}
                   >
@@ -188,6 +190,8 @@ const EditEventModal = ({
                   </button>
                   <button
                     type="button"
+                    role="radio"
+                    aria-checked={formData.impactMode === 'REDUCE_EMI'}
                     className={`impact-mode-btn${formData.impactMode === 'REDUCE_EMI' ? ' active' : ''}`}
                     onClick={() => setFormData((prev) => ({ ...prev, impactMode: 'REDUCE_EMI' }))}
                   >

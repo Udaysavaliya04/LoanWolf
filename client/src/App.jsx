@@ -2141,10 +2141,12 @@ async function fetchLoans() {
                     </div>
 
                     <div className="form-row">
-                      <label>Prepayment impact</label>
+                      <label>Prepayment impact (choose one)</label>
                       <div className="impact-mode-toggle" role="radiogroup" aria-label="Prepayment impact mode">
                         <button
                           type="button"
+                          role="radio"
+                          aria-checked={eventForm.impactMode === 'REDUCE_TENURE'}
                           className={`impact-mode-btn${eventForm.impactMode === 'REDUCE_TENURE' ? ' active' : ''}`}
                           onClick={() => setEventForm((prev) => ({ ...prev, impactMode: 'REDUCE_TENURE' }))}
                         >
@@ -2153,6 +2155,8 @@ async function fetchLoans() {
                         </button>
                         <button
                           type="button"
+                          role="radio"
+                          aria-checked={eventForm.impactMode === 'REDUCE_EMI'}
                           className={`impact-mode-btn${eventForm.impactMode === 'REDUCE_EMI' ? ' active' : ''}`}
                           onClick={() => setEventForm((prev) => ({ ...prev, impactMode: 'REDUCE_EMI' }))}
                         >
