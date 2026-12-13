@@ -4058,11 +4058,50 @@ html {
 }
 
 /* === Pills, Badges & Recast Banner === */
+.events-table th,
+.events-table td {
+  padding: 0.7rem 0.85rem;
+}
+
+.events-table th:first-child,
+.events-table td:first-child {
+  text-align: left;
+}
+
+.events-table th:nth-child(3),
+.events-table td:nth-child(3) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.event-date-cell,
 .event-type-cell {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 0.25rem;
+}
+
+.event-date-cell {
+  font-variant-numeric: tabular-nums;
+}
+
+.status-pill-completed {
+  background: rgba(34, 197, 94, 0.12);
+  color: #4ade80;
+  border: 1px solid rgba(34, 197, 94, 0.28);
+}
+
+.status-pill-planned {
+  background: rgba(251, 191, 36, 0.12);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.3);
+}
+
+.status-pill-cancelled {
+  background: rgba(148, 163, 184, 0.12);
+  color: #94a3b8;
+  border: 1px solid rgba(148, 163, 184, 0.25);
 }
 
 .impact-pill,
