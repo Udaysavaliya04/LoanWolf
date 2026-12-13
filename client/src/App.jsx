@@ -2365,69 +2365,154 @@ async function fetchLoans() {
                 </table>
               </div>
             )}
-            <div className="summary-grid">
-              <div>
-                <h4>Total interest</h4>
-                <p>{formatMoney(scheduleData.summary.totalInterest)}</p>
-              </div>
-              <div>
-                <h4>Total principal</h4>
-                <p>{formatMoney(scheduleData.summary.totalPrincipalPaid)}</p>
-              </div>
-              <div>
-                <h4>Pre payments</h4>
-                <p>{formatMoney(scheduleData.summary.totalExtraPayments)}</p>
-              </div>
-              <div>
-                <h4>Total paid</h4>
-                <p>{formatMoney(scheduleData.summary.totalPaid)}</p>
-              </div>
-              <div>
-                <h4>Remaining balance</h4>
-                <p>{formatMoney(scheduleData.summary.remainingBalance)}</p>
-              </div>
-              <div>
-                <h4>Payoff date</h4>
-                <p>
-                  {scheduleData.summary.payoffDate
-                    ? formatDate(scheduleData.summary.payoffDate)
-                    : 'Not fully repaid in term'}
-                </p>
-              </div>
-            </div>
+            {(() => {
+              const s = scheduleData.summary;
+              const b = scheduleData.baselineSummary;
+              const c = scheduleData.comparison;
+              const actualOutstanding =
+                typeof s.actualOutstandingBalance === 'number'
+                  ? s.actualOutstandingBalance
+                  : s.remainingBalance;
+              const completedExtra = Number(s.completedExtraPayments ?? s.totalExtraPayments ?? 0);
+              const plannedExtra = Number(s.plannedExtraPayments ?? 0);
+              const interestSaved = c ? Number(c.interestSaved || 0) : 0;
+              const monthsSaved = c ? Number(c.monthsSaved || 0) : 0;
+              const interestPct =
+                s.totalPaid > 0 ? ((s.totalInterest / s.totalPaid) * 100).toFixed(1) : '0.0';
+              const emiSourceLabel =
+                s.emiSource === 'CONTRACTUAL' ? 'Bank EMI' : 'Auto';
+              const methodLabel =
+                s.interestCalculationMethod === 'DAILY_365'
+                  ? 'Daily interest mode'
+                  : 'Same every month';
 
-            {scheduleData.baselineSummary && scheduleData.comparison && (
-              <div className="summary-grid">
-                <div>
-                  <h4>Orig. total interest</h4>
-                  <p>{formatMoney(scheduleData.baselineSummary.totalInterest)}</p>
+              return (
+                <div className="kpi-hero-grid">
+                  <div className="kpi-hero-card">
+                    <div className="kpi-hero-header">
+                      <h4>Balance Left Today</h4>
+                      {actualOutstanding <= 0.01 ? (
+                        <span className="kpi-pill kpi-pill-emerald">Paid Off</span>
+                      ) : (
+                        <span className="kpi-pill kpi-pill-neutral">Ongoing</span>
+                      )}
+                    </div>
+                    <p className="kpi-hero-value">{formatMoney(actualOutstanding)}</p>
+                    <div className="kpi-hero-sub">
+                      {plannedExtra > 0
+                        ? `Prepaid: ${formatMoney(completedExtra)} · Planned: ${formatMoney(plannedExtra)}`
+                        : completedExtra > 0
+                          ? `Prepaid: ${formatMoney(completedExtra)}`
+                          : `End balance: ${formatMoney(s.remainingBalance)}`}
+                    </div>
+                  </div>
+
+                  <div className="kpi-hero-card">
+                    <div className="kpi-hero-header">
+                      <h4>Monthly EMI</h4>
+                      <span className="kpi-pill kpi-pill-neutral">{emiSourceLabel}</span>
+                    </div>
+                    <p className="kpi-hero-value">{formatMoney(s.currentEmi)}</p>
+                    <div className="kpi-hero-sub">
+                      {s.emiRecastCount > 0 && s.finalRegularEmi < s.currentEmi
+                        ? `Drops to ${formatMoney(s.finalRegularEmi)}/mo later`
+                        : s.emiRecastCount > 0 && s.totalEmiReduction > 0
+                          ? `Reduced by ${formatMoney(s.totalEmiReduction)}/mo`
+                          : methodLabel}
+                    </div>
+                  </div>
+
+                  <div className="kpi-hero-card">
+                    <div className="kpi-hero-header">
+                      <h4>Loan Ends On</h4>
+                      {c && monthsSaved > 0 && (
+                        <span className="kpi-pill kpi-pill-emerald">
+                          {monthsSaved.toLocaleString()} {monthsSaved === 1 ? 'month' : 'months'} earlier
+                        </span>
+                      )}
+                      {c && monthsSaved < 0 && (
+                        <span className="kpi-pill kpi-pill-amber">
+                          +{Math.abs(monthsSaved).toLocaleString()} {Math.abs(monthsSaved) === 1 ? 'month' : 'months'} longer
+                        </span>
+                      )}
+                    </div>
+                    <p className="kpi-hero-value">
+                      {s.payoffDate ? formatDate(s.payoffDate) : 'Not finished in term'}
+                    </p>
+                    <div className="kpi-hero-sub">
+                      {scheduleData.schedule.length.toLocaleString()}{' '}
+                      {scheduleData.schedule.length === 1 ? 'month' : 'months'} total
+                      {b?.payoffDate && monthsSaved !== 0
+                        ? ` · Was ${formatDate(b.payoffDate)}`
+                        : ''}
+                    </div>
+                  </div>
+
+                  <div className="kpi-hero-card">
+                    <div className="kpi-hero-header">
+                      <h4>Total Interest</h4>
+                      <span className="kpi-pill kpi-pill-neutral">{interestPct}% of total</span>
+                    </div>
+                    <p className="kpi-hero-value">{formatMoney(s.totalInterest)}</p>
+                    <div className="kpi-interest-bar" aria-hidden="true">
+                      <div
+                        className="kpi-interest-bar-fill"
+                        style={{ width: `${Math.min(100, Math.max(0, Number(interestPct)))}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div
+                    className={`kpi-hero-card ${
+                      b && c
+                        ? interestSaved >= 0
+                          ? 'kpi-hero-card-emerald'
+                          : 'kpi-hero-card-amber'
+                        : ''
+                    }`}
+                  >
+                    <div className="kpi-hero-header">
+                      <h4>{interestSaved < 0 ? 'Extra Interest' : 'Interest Saved'}</h4>
+                      {b && c && interestSaved > 0 && b.totalInterest > 0 && (
+                        <span className="kpi-pill kpi-pill-emerald">
+                          -{((interestSaved / b.totalInterest) * 100).toFixed(1)}%
+                        </span>
+                      )}
+                    </div>
+                    <p
+                      className={`kpi-hero-value ${
+                        b && c
+                          ? interestSaved >= 0
+                            ? 'kpi-value-emerald'
+                            : 'kpi-value-amber'
+                          : ''
+                      }`}
+                    >
+                      {b && c ? formatMoney(Math.abs(interestSaved)) : formatMoney(0)}
+                    </p>
+                    <div className="kpi-hero-sub">
+                      {b
+                        ? interestSaved >= 0
+                          ? `Down from ${formatMoney(b.totalInterest)} to ${formatMoney(s.totalInterest)}`
+                          : `Up from ${formatMoney(b.totalInterest)} to ${formatMoney(s.totalInterest)}`
+                        : 'Original plan comparison unavailable'}
+                    </div>
+                  </div>
+
+                  <div className="kpi-hero-card">
+                    <div className="kpi-hero-header">
+                      <h4>Total You&apos;ll Pay</h4>
+                    </div>
+                    <p className="kpi-hero-value">{formatMoney(s.totalPaid)}</p>
+                    <div className="kpi-hero-sub">
+                      {s.totalExtraPayments > 0
+                        ? `${formatMoney(s.totalPrincipalPaid)} via EMI + ${formatMoney(s.totalExtraPayments)} prepay`
+                        : `${formatMoney(s.totalPrincipalPaid)} loan + ${formatMoney(s.totalInterest)} interest`}
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <h4>New total interest</h4>
-                  <p>{formatMoney(scheduleData.summary.totalInterest)}</p>
-                </div>
-                <div>
-                  <h4>Interest saved</h4>
-                  <p>
-                    {formatMoney(Math.max(0, scheduleData.comparison.interestSaved))}
-                  </p>
-                </div>
-                <div>
-                  <h4>Orig. total paid</h4>
-                  <p>{formatMoney(scheduleData.baselineSummary.totalPaid)}</p>
-                </div>
-                <div>
-                  <h4>New total paid</h4>
-                  <p>{formatMoney(scheduleData.summary.totalPaid)}</p>
-                </div>
-                <div>
-                  <h4>EMIs saved</h4>
-                  <p>
-                    {Math.max(0, scheduleData.comparison.monthsSaved).toLocaleString()} months
-                  </p>
-                </div>
-              </div>
-            )}
+              );
+            })()}
 
             {scheduleData.summary.emiRecastCount > 0 && (
               <div className="emi-recast-banner">
