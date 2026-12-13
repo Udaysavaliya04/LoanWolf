@@ -2200,16 +2200,23 @@ async function fetchLoans() {
                 placeholder='e.g. 180'
                 required
               />
-              <input 
-                type="range" 
+              <input
+                type="range"
                 name="termMonths"
-                min="0" 
-                max="360" 
-                value={loanForm.termMonths || 0} 
+                min="0"
+                max="360"
+                value={Math.min(360, Math.max(0, Number(loanForm.termMonths) || 0))}
                 onChange={handleLoanInputChange}
                 className="slider-range"
-                style={{ '--range-progress': `${((loanForm.termMonths || 0) / 360) * 100}%` }}
+                style={{
+                  '--range-progress': `${Math.min(100, Math.max(0, ((Number(loanForm.termMonths) || 0) / 360) * 100))}%`,
+                }}
               />
+              <div className="slider-scale" aria-hidden="true">
+                <span>0m</span>
+                <span>15 yrs (180m)</span>
+                <span>30 yrs (360m)</span>
+              </div>
             </div>
             <div className="form-row">
               <label>Start date</label>
@@ -2233,12 +2240,12 @@ async function fetchLoans() {
                 placeholder="Leave blank to auto-calculate"
               />
             </div>
-            <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.8rem' }}>
-              <button type="submit" className="primary-btn" style={{ width: '100%' }}>
+            <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.25rem' }}>
+              <button type="submit" className="secondary-btn" style={{ width: '100%', height: '36px' }}>
                 {editingLoanId ? 'Update loan' : 'Save loan'}
               </button>
               {editingLoanId && (
-                <button type="button" className="secondary-btn" onClick={cancelEditLoan}>
+                <button type="button" className="primary-btn" style={{ height: '36px' }} onClick={cancelEditLoan}>
                   Cancel
                 </button>
               )}
@@ -2312,18 +2319,35 @@ async function fetchLoans() {
                     <strong>Type:</strong> {currentLoan.loanType || 'HOME'}
                   </p>
                   <p>
-                    <strong>Start:</strong>{' '}
-                    {formatDate(currentLoan.startDate)}
+                    <strong>Start:</strong> {formatDate(currentLoan.startDate)}
+                  </p>
+                  <p>
+                    <strong>{currentLoan.contractualEmi ? 'Bank EMI:' : 'EMI:'}</strong>{' '}
+                    {currentLoan.contractualEmi
+                      ? formatMoney(currentLoan.contractualEmi)
+                      : scheduleData?.summary?.currentEmi
+                        ? formatMoney(scheduleData.summary.currentEmi)
+                        : 'Auto'}
                   </p>
                   <div className="loan-actions" style={{ gridColumn: 'span 2', justifyContent: 'flex-start' }}>
-                     <button className="action-btn" onClick={() => startEditLoan(currentLoan)} title="Edit Loan">
-                       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></svg>
-                       Edit Loan
-                     </button>
-                     <button className="action-btn delete" onClick={() => handleDeleteLoan(currentLoan._id)} title="Delete Loan">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path fill="none" d="M10 11v6m4-6v6m5-11v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-                       Delete Loan
-                     </button>
+                    <button
+                      type="button"
+                      className="action-btn action-btn-labeled"
+                      onClick={() => startEditLoan(currentLoan)}
+                      title="Edit Loan"
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/></svg>
+                      <span>Edit Loan</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="action-btn action-btn-labeled delete"
+                      onClick={() => handleDeleteLoan(currentLoan._id)}
+                      title="Delete Loan"
+                    >
+                      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path fill="none" d="M10 11v6m4-6v6m5-11v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                      <span>Delete Loan</span>
+                    </button>
                   </div>
                 </div>
               )}
@@ -2489,7 +2513,7 @@ async function fetchLoans() {
                     />
                   </div>
                 )}
-                <button type="submit" className="secondary-btn" style={{height:'35px'}}>
+                <button type="submit" className="secondary-btn" style={{ height: '36px', marginTop: '0.25rem' }}>
                   Save event
                 </button>
               </form>
