@@ -3,6 +3,9 @@ import { useNavigate } from 'react-router-dom';
 
 function HomePage() {
   const [openFaqIndex, setOpenFaqIndex] = useState(null);
+  const [bentoChartMode, setBentoChartMode] = useState('curve');
+  const [bentoImpactMode, setBentoImpactMode] = useState('tenure');
+  const [bentoAiPrompt, setBentoAiPrompt] = useState('early');
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -82,47 +85,283 @@ function HomePage() {
           <div className="features-grid">
             
             <div className="f-card glass-panel wide scroll-reveal">
-              <div className="f-icon-box">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18M3 15h18"/></svg>
+              <div className="f-card-top">
+                <div className="f-icon-box">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18M3 15h18"/></svg>
+                </div>
+                <span className="f-card-pill">Matches Bank Statements · A4 PDF</span>
               </div>
               <div className="f-content">
-                <h3>Live Amortization Table</h3>
-                <p>Full EMI breakdown. Every month shows opening balance, interest, principal, and prepayments in a single view.</p>
+                <h3>See Where Every Rupee Goes</h3>
+                <p>Track your real EMI, rate changes, and extra payments in one clean ledger you can export as a bank-style PDF anytime.</p>
               </div>
-              <div className="f-visual-table">
-                <div className="row head"><span>Month</span><span>Interest</span><span>Principal</span></div>
-                <div className="row"><span>Apr</span><span>₹24,103</span><span>₹8,342</span></div>
-                <div className="row"><span>May</span><span>₹23,980</span><span>₹8,465</span></div>
-                <div className="row active"><span>Jun</span><span>₹23,810</span><span>₹8,635</span></div>
+              <div className="f-ledger-window">
+                <div className="f-ledger-bar">
+                  <div className="f-ledger-title">
+                    <span className="f-status-dot" aria-hidden="true" />
+                    <span>Home Loan · ₹25,00,000 @ 8.35%</span>
+                  </div>
+                  <span className="f-ledger-export-chip">PDF Statement</span>
+                </div>
+                <div className="f-ledger-scroll">
+                  <div className="f-visual-table f-ledger-table">
+                    <div className="row head">
+                      <span>Period</span>
+                      <span>Event</span>
+                      <span>EMI</span>
+                      <span>Interest</span>
+                      <span>Balance</span>
+                    </div>
+                    <div className="row past">
+                      <span>01 Nov <em className="f-mini-tag f-mini-tag-muted">Paid</em></span>
+                      <span>—</span>
+                      <span>₹24,399</span>
+                      <span>₹17,199</span>
+                      <span>₹24,64,493</span>
+                    </div>
+                    <div className="row prepay">
+                      <span>01 Dec <em className="f-mini-tag f-mini-tag-green">Prepay</em></span>
+                      <span className="f-text-green">+₹2,00,000</span>
+                      <span>₹24,399</span>
+                      <span>₹15,757</span>
+                      <span>₹22,55,897</span>
+                    </div>
+                    <div className="row active">
+                      <span>01 Jan <em className="f-mini-tag f-mini-tag-gold">Now</em></span>
+                      <span className="f-text-blue">8.10% rate</span>
+                      <span>₹24,399</span>
+                      <span>₹15,227</span>
+                      <span>₹22,46,725</span>
+                    </div>
+                    <div className="row">
+                      <span>01 Feb <em className="f-mini-tag f-mini-tag-muted">Next</em></span>
+                      <span>—</span>
+                      <span>₹24,399</span>
+                      <span>₹15,165</span>
+                      <span>₹22,37,491</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="f-ledger-footer">
+                  <span>Payoff: <strong>Jan 2036</strong></span>
+                  <span className="f-text-green">₹8,41,175 interest saved · 54 EMIs cut</span>
+                </div>
               </div>
             </div>
 
             <div className="f-card glass-panel scroll-reveal delay-100">
-              <div className="f-icon-box">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M5 21v-6m7 6V3m7 18V9"/></svg>
+              <div className="f-card-top">
+                <div className="f-icon-box">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M5 21v-6m7 6V3m7 18V9"/></svg>
+                </div>
+                <div className="f-mini-segmented" role="tablist" aria-label="Chart view toggle">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={bentoChartMode === 'curve'}
+                    className={bentoChartMode === 'curve' ? 'active' : ''}
+                    onClick={() => setBentoChartMode('curve')}
+                  >
+                    Curve
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={bentoChartMode === 'bars'}
+                    className={bentoChartMode === 'bars' ? 'active' : ''}
+                    onClick={() => setBentoChartMode('bars')}
+                  >
+                    Yearly
+                  </button>
+                </div>
               </div>
               <div className="f-content">
-                <h3>Minimal Charts</h3>
-                <p>Track remaining principal vs time and yearly interest vs principal with clean, hoverable charts.</p>
+                <h3>Watch Debt Drop Faster</h3>
+                <p>Compare your original bank timeline against your prepayments and spot when principal overtakes interest.</p>
+              </div>
+              <div className="f-visual-chart f-chart-window">
+                <div className="f-chart-legend">
+                  {bentoChartMode === 'curve' ? (
+                    <>
+                      <span><i className="f-dot f-dot-red" />Bank plan (2040)</span>
+                      <span><i className="f-dot f-dot-green" />Your plan (2036)</span>
+                    </>
+                  ) : (
+                    <>
+                      <span><i className="f-dot f-dot-red" />Interest</span>
+                      <span><i className="f-dot f-dot-green" />Principal</span>
+                    </>
+                  )}
+                </div>
+
+                {bentoChartMode === 'curve' ? (
+                  <svg viewBox="0 0 160 66" preserveAspectRatio="none" className="f-mini-svg f-mini-svg-tall" aria-hidden="true">
+                    <defs>
+                      <linearGradient id="fCurveGreenGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="rgba(74, 222, 128, 0.28)" />
+                        <stop offset="100%" stopColor="rgba(74, 222, 128, 0.0)" />
+                      </linearGradient>
+                    </defs>
+                    <line x1="6" y1="14" x2="154" y2="14" className="f-svg-grid" />
+                    <line x1="6" y1="34" x2="154" y2="34" className="f-svg-grid" />
+                    <line x1="6" y1="54" x2="154" y2="54" className="f-svg-grid" />
+                    <path d="M 8 10 Q 94 16 150 54 L 150 54 L 8 54 Z" fill="rgba(239, 68, 68, 0.06)" />
+                    <path d="M 8 10 Q 94 16 150 54" fill="none" stroke="rgba(239, 68, 68, 0.78)" strokeWidth="1.6" strokeDasharray="3 2.5" />
+                    <path d="M 8 10 Q 56 26 98 54 L 8 54 Z" fill="url(#fCurveGreenGrad)" />
+                    <path d="M 8 10 Q 56 26 98 54" fill="none" stroke="#4ade80" strokeWidth="2.2" strokeLinecap="round" />
+                    <circle cx="98" cy="54" r="5" fill="rgba(74, 222, 128, 0.24)" />
+                    <circle cx="98" cy="54" r="2.7" fill="#4ade80" />
+                  </svg>
+                ) : (
+                  <svg viewBox="0 0 160 66" preserveAspectRatio="none" className="f-mini-svg f-mini-svg-tall" aria-hidden="true">
+                    <line x1="6" y1="14" x2="154" y2="14" className="f-svg-grid" />
+                    <line x1="6" y1="34" x2="154" y2="34" className="f-svg-grid" />
+                    <line x1="6" y1="54" x2="154" y2="54" className="f-svg-grid" />
+                    {[
+                      { p: 13, i: 31 },
+                      { p: 17, i: 26 },
+                      { p: 21, i: 22 },
+                      { p: 25, i: 18 },
+                      { p: 29, i: 14 },
+                      { p: 33, i: 10 },
+                      { p: 37, i: 6 },
+                      { p: 31, i: 3 },
+                    ].map((bar, idx) => {
+                      const x = 10 + idx * 18;
+                      const py = 54 - bar.p;
+                      const iy = py - bar.i;
+                      return (
+                        <g key={idx}>
+                          <rect x={x} y={py} width="11" height={bar.p} rx="1.5" fill="#22c55e" />
+                          <rect x={x} y={iy} width="11" height={bar.i} rx="1.5" fill="rgba(239, 68, 68, 0.85)" />
+                        </g>
+                      );
+                    })}
+                  </svg>
+                )}
+
+                <div className="f-chart-stat-row">
+                  <span className="f-chart-chip">54 months cut</span>
+                  <span className="f-chart-saving">₹8.41L saved</span>
+                </div>
               </div>
             </div>
 
             <div className="f-card glass-panel scroll-reveal delay-200">
-              <div className="f-icon-box">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M15 14c.2-1 .7-1.7 1.5-2.5c1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5c.7.7 1.3 1.5 1.5 2.5m0 4h6m-5 4h4"/></svg>
+              <div className="f-card-top">
+                <div className="f-icon-box">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M16 3h5v5M4 20L21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg>
+                </div>
+                <span className="f-card-pill">₹2,00,000 Extra Today</span>
               </div>
               <div className="f-content">
-                <h3>Strategy Sandbox</h3>
-                <p>Compare multiple what‑if plans to see months and interest saved versus your original bank schedule.</p>
+                <h3>Cut Years or Cut EMI</h3>
+                <p>Compare both before you prepay: keep your EMI to save max interest, or shrink your monthly bill right away.</p>
+              </div>
+              <div className="f-visual-choices f-choices-window">
+                <button
+                  type="button"
+                  className={`f-choice${bentoImpactMode === 'tenure' ? ' f-choice-active' : ''}`}
+                  onClick={() => setBentoImpactMode('tenure')}
+                >
+                  <div className="f-choice-left">
+                    <span className="f-choice-radio" aria-hidden="true" />
+                    <div>
+                      <strong>Cut Tenure</strong>
+                      <span>Keep ₹24,399 EMI · Max saved</span>
+                    </div>
+                  </div>
+                  <span className="f-choice-metric f-choice-metric-green">-54 EMIs</span>
+                </button>
+                <button
+                  type="button"
+                  className={`f-choice${bentoImpactMode === 'emi' ? ' f-choice-active' : ''}`}
+                  onClick={() => setBentoImpactMode('emi')}
+                >
+                  <div className="f-choice-left">
+                    <span className="f-choice-radio" aria-hidden="true" />
+                    <div>
+                      <strong>Lower EMI</strong>
+                      <span>Drops to ₹22,932 / mo</span>
+                    </div>
+                  </div>
+                  <span className="f-choice-metric f-choice-metric-green">-₹1,467/mo</span>
+                </button>
+                <div className="f-choices-footnote">
+                  {bentoImpactMode === 'tenure'
+                    ? 'Payoff moves from Jul 2040 → Jan 2036 · Saves ₹8.41L interest'
+                    : 'Frees ₹17,604/yr cashflow immediately with zero tenure extension'}
+                </div>
               </div>
             </div>
 
             <div className="f-card glass-panel wide scroll-reveal">
-              <div className="f-icon-box">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M16.051 12.616a1 1 0 0 1 1.909.024l.737 1.452a1 1 0 0 0 .737.535l1.634.256a1 1 0 0 1 .588 1.806l-1.172 1.168a1 1 0 0 0-.282.866l.259 1.613a1 1 0 0 1-1.541 1.134l-1.465-.75a1 1 0 0 0-.912 0l-1.465.75a1 1 0 0 1-1.539-1.133l.258-1.613a1 1 0 0 0-.282-.866l-1.156-1.153a1 1 0 0 1 .572-1.822l1.633-.256a1 1 0 0 0 .737-.535zM8 15H7a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/></svg>              </div>
+              <div className="f-card-top">
+                <div className="f-icon-box">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6"><path d="M16.051 12.616a1 1 0 0 1 1.909.024l.737 1.452a1 1 0 0 0 .737.535l1.634.256a1 1 0 0 1 .588 1.806l-1.172 1.168a1 1 0 0 0-.282.866l.259 1.613a1 1 0 0 1-1.541 1.134l-1.465-.75a1 1 0 0 0-.912 0l-1.465.75a1 1 0 0 1-1.539-1.133l.258-1.613a1 1 0 0 0-.282-.866l-1.156-1.153a1 1 0 0 1 .572-1.822l1.633-.256a1 1 0 0 0 .737-.535zM8 15H7a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/></svg>
+                </div>
+                <div className="f-mini-segmented" role="tablist" aria-label="WolfAI sample question">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={bentoAiPrompt === 'early'}
+                    className={bentoAiPrompt === 'early' ? 'active' : ''}
+                    onClick={() => setBentoAiPrompt('early')}
+                  >
+                    Finish Early
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={bentoAiPrompt === 'monthly'}
+                    className={bentoAiPrompt === 'monthly' ? 'active' : ''}
+                    onClick={() => setBentoAiPrompt('monthly')}
+                  >
+                    Monthly Surplus
+                  </button>
+                </div>
+              </div>
               <div className="f-content">
-                <h3>Advisor Guidance</h3>
-                <p>Algorithmic recommendations on optimal prepayment timing to maximize interest savings.</p>
+                <h3>Know How Much Extra to Pay</h3>
+                <p>Pick a debt-free year or ask WolfAI a plain question to get the exact extra payment plan that fits your budget.</p>
+              </div>
+              <div className="f-visual-advisor f-ai-window">
+                <div className="f-advisor-prompt">
+                  <span className="f-ai-badge f-ai-badge-user">You</span>
+                  <span>
+                    {bentoAiPrompt === 'early'
+                      ? '“How can I close my ₹25L home loan 5 years early?”'
+                      : '“What happens if I spare ₹15,000 extra every month?”'}
+                  </span>
+                </div>
+                <div className="f-advisor-reply">
+                  <div className="f-ai-reply-top">
+                    <span className="f-ai-badge f-ai-badge-bot">WolfAI</span>
+                    <span>
+                      {bentoAiPrompt === 'early' ? (
+                        <>Add roughly <strong>₹1,20,000 / year</strong> as extra principal.</>
+                      ) : (
+                        <>Adding <strong>₹15,000 / month</strong> cuts your loan in half.</>
+                      )}
+                    </span>
+                  </div>
+                  <div className="f-ai-kpi-strip">
+                    <div>
+                      <span>Interest Saved</span>
+                      <strong className="f-choice-metric-green">
+                        {bentoAiPrompt === 'early' ? '₹9,12,400' : '₹10,84,200'}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>Time Cut</span>
+                      <strong>{bentoAiPrompt === 'early' ? '60 months' : '74 months'}</strong>
+                    </div>
+                    <div>
+                      <span>New Payoff</span>
+                      <strong>{bentoAiPrompt === 'early' ? 'Jul 2035' : 'May 2034'}</strong>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 

@@ -1885,35 +1885,521 @@ html {
   margin: 0;
 }
 
+.f-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.f-card-top .f-icon-box {
+  margin-bottom: 1.1rem;
+}
+
+.f-card-pill {
+  font-size: 0.68rem;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.68);
+  padding: 0.28rem 0.68rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  white-space: nowrap;
+}
+
+.f-mini-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.18rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.f-mini-segmented button {
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.56);
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 0.24rem 0.58rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.f-mini-segmented button:hover {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.f-mini-segmented button.active {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+/* Card 1: Ledger Window */
+.f-ledger-window {
+  margin-top: 1.35rem;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  background: rgba(6, 7, 10, 0.76);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 12px 28px rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+.f-ledger-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.55rem 0.8rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.f-ledger-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.88);
+  font-variant-numeric: tabular-nums;
+}
+
+.f-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #4ade80;
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.7);
+}
+
+.f-ledger-export-chip {
+  font-size: 0.64rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.75);
+  padding: 0.18rem 0.5rem;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.f-ledger-scroll {
+  overflow-x: auto;
+}
+
 .f-visual-table {
-  margin-top: 1.5rem;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  background: rgba(0, 0, 0, 0.2);
-  padding: 0.5rem;
-  font-family: 'Inter', monospace;
-  font-size: 0.75rem;
+  margin-top: 0;
+  border-radius: 0;
+  border: none;
+  background: transparent;
+  padding: 0.35rem 0.45rem;
+  font-family: 'Inter', sans-serif;
+  font-size: 0.73rem;
+}
+
+.f-ledger-table {
+  min-width: 440px;
 }
 
 .f-visual-table .row {
-  display: flex;
-  justify-content: space-between;
-  padding: 0.4rem 0.6rem;
-  color: #71717a;
-  border-radius: 4px;
+  display: grid;
+  grid-template-columns: 1.05fr 0.92fr 0.82fr 0.82fr 1.02fr;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.44rem 0.55rem;
+  color: rgba(255, 255, 255, 0.74);
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 160ms ease;
+}
+
+.f-visual-table .row:not(.head):hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.f-visual-table .row span:nth-child(n + 2) {
+  text-align: right;
 }
 
 .f-visual-table .row.head {
   text-transform: uppercase;
-  font-size: 0.65rem;
-  letter-spacing: 0.05em;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  font-size: 0.62rem;
+  letter-spacing: 0.07em;
+  color: rgba(255, 255, 255, 0.45);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   margin-bottom: 0.2rem;
+  border-radius: 0;
+}
+
+.f-visual-table .row.past {
+  color: rgba(255, 255, 255, 0.48);
+}
+
+.f-visual-table .row.prepay {
+  color: rgba(255, 255, 255, 0.92);
+  background: rgba(34, 197, 94, 0.08);
 }
 
 .f-visual-table .row.active {
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
+  background: rgba(255, 215, 0, 0.075);
+  color: #ffffff;
+  font-weight: 500;
+  box-shadow: inset 2.5px 0 0 #ffd700;
+}
+
+.f-mini-tag {
+  font-style: normal;
+  font-size: 0.58rem;
+  font-weight: 600;
+  padding: 0.09rem 0.36rem;
+  border-radius: 999px;
+  margin-left: 0.25rem;
+}
+
+.f-mini-tag-muted {
+  background: rgba(148, 163, 184, 0.14);
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.f-mini-tag-green {
+  background: rgba(34, 197, 94, 0.18);
+  color: #4ade80;
+}
+
+.f-mini-tag-gold {
+  background: rgba(255, 215, 0, 0.16);
+  color: #ffd700;
+}
+
+.f-text-green {
+  color: #4ade80 !important;
+  font-weight: 600;
+}
+
+.f-text-blue {
+  color: #93c5fd !important;
+  font-weight: 600;
+}
+
+.f-ledger-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.52rem 0.8rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  background: rgba(34, 197, 94, 0.04);
+  font-size: 0.72rem;
+  color: rgba(255, 255, 255, 0.68);
+  font-variant-numeric: tabular-nums;
+}
+
+.f-ledger-footer strong {
+  color: #ffffff;
+}
+
+/* Shared bottom slot spacing for inner visuals */
+.f-visual-chart,
+.f-visual-choices,
+.f-visual-advisor {
+  margin-top: auto;
+  padding-top: 1.25rem;
+}
+
+/* Card 2: Interactive Chart Window */
+.f-chart-window {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.f-chart-legend {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  font-size: 0.7rem;
+  color: rgba(255, 255, 255, 0.62);
+}
+
+.f-chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+}
+
+.f-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  display: inline-block;
+}
+
+.f-dot-red {
+  background: rgba(239, 68, 68, 0.9);
+}
+
+.f-dot-green {
+  background: #4ade80;
+}
+
+.f-mini-svg-tall {
+  width: 100%;
+  height: 98px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(6, 7, 10, 0.74);
+  padding: 0.35rem 0.25rem;
+  box-sizing: border-box;
+}
+
+.f-svg-grid {
+  stroke: rgba(255, 255, 255, 0.06);
+  stroke-width: 0.6;
+  stroke-dasharray: 2 2;
+}
+
+.f-chart-stat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.f-chart-chip {
+  font-size: 0.71rem;
+  font-weight: 600;
+  color: #4ade80;
+  padding: 0.22rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.12);
+  border: 1px solid rgba(34, 197, 94, 0.28);
+}
+
+.f-chart-saving {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Card 3: Interactive Prepay Choice Window */
+.f-choices-window {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.f-choice {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.72rem 0.85rem;
+  border-radius: var(--radius);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(6, 7, 10, 0.65);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    border-color 180ms ease,
+    background-color 180ms ease,
+    transform 180ms ease;
+}
+
+.f-choice:hover {
+  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.f-choice-left {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.f-choice-radio {
+  position: relative;
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.3);
+  background: rgba(0, 0, 0, 0.4);
+  transition: border-color 180ms ease, background-color 180ms ease;
+}
+
+.f-choice-radio::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 999px;
+  background: #4ade80;
+  transform: scale(0);
+  opacity: 0;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+}
+
+.f-choice strong {
+  display: block;
+  font-size: 0.82rem;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.f-choice span {
+  display: block;
+  font-size: 0.7rem;
+  color: rgba(255, 255, 255, 0.52);
+}
+
+.f-choice-active {
+  border-color: rgba(34, 197, 94, 0.55);
+  background: rgba(34, 197, 94, 0.1);
+  box-shadow: 0 0 18px rgba(34, 197, 94, 0.12);
+}
+
+.f-choice-active .f-choice-radio {
+  border-color: #4ade80;
+  background: rgba(34, 197, 94, 0.15);
+}
+
+.f-choice-active .f-choice-radio::after {
+  transform: scale(1);
+  opacity: 1;
+}
+
+.f-choice-metric {
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+  color: rgba(255, 255, 255, 0.84);
+  font-variant-numeric: tabular-nums;
+}
+
+.f-choice-metric-green {
+  color: #4ade80 !important;
+}
+
+.f-choices-footnote {
+  font-size: 0.71rem;
+  color: rgba(255, 255, 255, 0.66);
+  padding: 0.42rem 0.65rem;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Card 4: WolfAI Window */
+.f-ai-window {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.f-advisor-prompt {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  align-self: flex-start;
+  font-size: 0.77rem;
+  color: rgba(255, 255, 255, 0.88);
+  padding: 0.5rem 0.8rem;
+  border-radius: 11px 11px 11px 4px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.f-ai-badge {
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 0.14rem 0.42rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.f-ai-badge-user {
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.f-ai-badge-bot {
+  background: rgba(34, 197, 94, 0.18);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  color: #4ade80;
+}
+
+.f-advisor-reply {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.8rem 0.9rem;
+  border-radius: 12px;
+  background:
+    linear-gradient(135deg, rgba(34, 197, 94, 0.08) 0%, rgba(6, 7, 10, 0.82) 60%),
+    rgba(6, 7, 10, 0.82);
+  border: 1px solid rgba(34, 197, 94, 0.28);
+  font-size: 0.81rem;
+  color: rgba(255, 255, 255, 0.88);
+}
+
+.f-ai-reply-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.f-advisor-reply strong {
+  color: #ffffff;
+}
+
+.f-ai-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.f-ai-kpi-strip > div {
+  padding: 0.5rem 0.65rem;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.f-ai-kpi-strip span {
+  display: block;
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: rgba(255, 255, 255, 0.5);
+}
+
+.f-ai-kpi-strip strong {
+  display: block;
+  margin-top: 0.18rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 640px) {
+  .f-ai-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .f-ai-kpi-strip > div:last-child {
+    grid-column: span 2;
+  }
 }
 
 .workflow-strip {
