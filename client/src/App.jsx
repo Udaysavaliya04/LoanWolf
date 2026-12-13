@@ -213,6 +213,8 @@ function App() {
   const [advisorResult, setAdvisorResult] = useState(null);
   const [runningAdvice, setRunningAdvice] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
+  const scrollRingRef = useRef(null);
+  const showScrollTopRef = useRef(false);
 
   const [editingLoanId, setEditingLoanId] = useState(null); 
   const [editingEvent, setEditingEvent] = useState(null);
@@ -455,13 +457,89 @@ async function fetchLoans() {
   }, []);
 
   useEffect(() => {
-    const handleScroll = () => {
-      setShowScrollTop(window.scrollY > 200);
+    let rafId = null;
+    const circumference = 2 * Math.PI * 21;
+    const updateScrollState = () => {
+      rafId = null;
+      const y = window.scrollY || window.pageYOffset || 0;
+      const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+      const progress = docHeight > 0 ? Math.min(1, Math.max(0, y / docHeight)) : 0;
+
+      if (scrollRingRef.current) {
+        scrollRingRef.current.style.strokeDashoffset = String(circumference * (1 - progress));
+      }
+
+      const nextVisible = y > 200;
+      if (nextVisible !== showScrollTopRef.current) {
+        showScrollTopRef.current = nextVisible;
+        setShowScrollTop(nextVisible);
+      }
     };
-    window.addEventListener('scroll', handleScroll);
-    handleScroll();
-    return () => window.removeEventListener('scroll', handleScroll);
+    const handleScroll = () => {
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(updateScrollState);
+      }
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('resize', handleScroll, { passive: true });
+    updateScrollState();
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', handleScroll);
+    };
   }, []);
+
+  const handleSmoothScrollTop = () => {
+    const startY = window.scrollY || window.pageYOffset || 0;
+    if (startY <= 0) return;
+
+    const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    if (prefersReducedMotion) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      return;
+    }
+
+    const duration = Math.min(950, Math.max(580, 480 + startY * 0.14));
+    const startTime = performance.now();
+    let rafId = null;
+    let cancelled = false;
+
+    const stopOnUserInput = () => {
+      cancelled = true;
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      cleanupListeners();
+    };
+
+    const cleanupListeners = () => {
+      window.removeEventListener('wheel', stopOnUserInput);
+      window.removeEventListener('touchstart', stopOnUserInput);
+      window.removeEventListener('keydown', stopOnUserInput);
+    };
+
+    window.addEventListener('wheel', stopOnUserInput, { passive: true, once: true });
+    window.addEventListener('touchstart', stopOnUserInput, { passive: true, once: true });
+    window.addEventListener('keydown', stopOnUserInput, { passive: true, once: true });
+
+    // Normalized exponential ease-out (natural iOS-like inertia glide to zero)
+    const expNorm = 1 - Math.pow(2, -10);
+
+    const step = (now) => {
+      if (cancelled) return;
+      const elapsed = now - startTime;
+      const t = Math.min(1, elapsed / duration);
+      const eased = t >= 1 ? 1 : (1 - Math.pow(2, -10 * t)) / expNorm;
+      const nextY = startY * (1 - eased);
+      window.scrollTo({ top: nextY, behavior: 'instant' });
+      if (t < 1) {
+        rafId = window.requestAnimationFrame(step);
+      } else {
+        cleanupListeners();
+      }
+    };
+
+    rafId = window.requestAnimationFrame(step);
+  };
 
   useEffect(() => {
     const updateAdvisorPill = () => {
@@ -3265,15 +3343,47 @@ async function fetchLoans() {
         />
       )}
 
-      {showScrollTop && (
-        <button
-          type="button"
-          className="scroll-top-btn"
-          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+      <button
+        type="button"
+        className={`scroll-top-btn${showScrollTop ? ' scroll-top-btn-visible' : ''}`}
+        onClick={handleSmoothScrollTop}
+        aria-label="Scroll to top"
+        aria-hidden={!showScrollTop}
+        tabIndex={showScrollTop ? 0 : -1}
+      >
+        <svg className="scroll-top-ring" viewBox="0 0 48 48" aria-hidden="true">
+          <circle
+            className="scroll-top-ring-track"
+            cx="24"
+            cy="24"
+            r="21"
+          />
+          <circle
+            ref={scrollRingRef}
+            className="scroll-top-ring-progress"
+            cx="24"
+            cy="24"
+            r="21"
+            style={{
+              strokeDasharray: 2 * Math.PI * 21,
+              strokeDashoffset: 2 * Math.PI * 21,
+            }}
+          />
+        </svg>
+        <svg
+          className="scroll-top-icon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
         >
-          ↑
-        </button>
-      )}
+          <path d="M12 19V5" />
+          <path d="M5 12l7-7 7 7" />
+        </svg>
+      </button>
     </div>
     </>
   );

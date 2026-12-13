@@ -1133,29 +1133,95 @@ html {
   position: fixed;
   right: 1.5rem;
   bottom: 1.75rem;
-  width: 2.75rem;
-  height: 2.75rem;
+  width: 3rem;
+  height: 3rem;
+  padding: 0;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(0, 0, 0, 0.2);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  color: var(--foreground);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.12), rgba(14, 14, 16, 0.72));
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  color: rgba(255, 255, 255, 0.92);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 1.2rem;
   cursor: pointer;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
-  transition: all 0.3s cubic-bezier(0.25, 0.46, 0.45, 0.94);
   z-index: 40;
-  animation: fade-in-up 0.5s ease-in-out forwards;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(0, 14px, 0) scale(0.88);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 12px 32px rgba(0, 0, 0, 0.55);
+  transition:
+    opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.28s ease,
+    box-shadow 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.25s ease;
+  will-change: transform, opacity;
+}
+
+.scroll-top-btn-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0) scale(1);
 }
 
 .scroll-top-btn:hover {
-  transform: translateY(-4px) scale(1.05);
-  box-shadow: 0 16px 35px rgba(255, 215, 0, 0.15);
+  transform: translate3d(0, -4px, 0) scale(1.06);
+  border-color: rgba(255, 215, 0, 0.42);
   color: #ffd700;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.26),
+    0 16px 38px rgba(0, 0, 0, 0.65),
+    0 0 22px rgba(255, 215, 0, 0.2);
+}
+
+.scroll-top-btn:active {
+  transform: translate3d(0, -1px, 0) scale(0.93);
+  transition-duration: 0.12s;
+}
+
+.scroll-top-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.scroll-top-ring-track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.08);
+  stroke-width: 2;
+}
+
+.scroll-top-ring-progress {
+  fill: none;
+  stroke: rgba(255, 215, 0, 0.85);
+  stroke-width: 2;
+  stroke-linecap: round;
+  transition: stroke 0.25s ease;
+}
+
+.scroll-top-btn:hover .scroll-top-ring-progress {
+  stroke: #ffd700;
+}
+
+.scroll-top-icon {
+  width: 1.15rem;
+  height: 1.15rem;
+  transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.scroll-top-btn:hover .scroll-top-icon {
+  transform: translateY(-2px);
+}
+
+.scroll-top-btn:active .scroll-top-icon {
+  transform: translateY(-4px) scale(0.95);
 }
 
 .auth-shell {
