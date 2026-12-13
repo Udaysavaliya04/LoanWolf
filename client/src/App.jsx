@@ -1085,18 +1085,27 @@ async function fetchLoans() {
       cursorY += introRows.length * 24 + 14;
 
       ensurePageSpace(170);
+      const sPdf = scheduleData.summary;
+      const cPdf = scheduleData.comparison;
+      const pdfActualOutstanding =
+        typeof sPdf.actualOutstandingBalance === 'number'
+          ? sPdf.actualOutstandingBalance
+          : sPdf.remainingBalance;
       drawKpiGrid([
-        { label: 'Total interest', value: formatPdfAmount(scheduleData.summary.totalInterest) },
-        { label: 'Total paid', value: formatPdfAmount(scheduleData.summary.totalPaid) },
-        { label: 'Total principal', value: formatPdfAmount(scheduleData.summary.totalPrincipalPaid) },
-        { label: 'Extra payments', value: formatPdfAmount(scheduleData.summary.totalExtraPayments) },
-        { label: 'Remaining balance', value: formatPdfAmount(scheduleData.summary.remainingBalance) },
+        { label: 'Balance Left Today', value: formatPdfAmount(pdfActualOutstanding) },
+        { label: 'Monthly EMI', value: formatPdfAmount(sPdf.currentEmi || 0) },
         {
-          label: 'Payoff date',
-          value: scheduleData.summary.payoffDate
-            ? formatDate(scheduleData.summary.payoffDate)
-            : 'Not fully repaid',
+          label: 'Loan Ends On',
+          value: sPdf.payoffDate ? formatDate(sPdf.payoffDate) : 'Not finished in term',
         },
+        { label: 'Total Interest', value: formatPdfAmount(sPdf.totalInterest) },
+        {
+          label: cPdf && Number(cPdf.interestSaved || 0) < 0 ? 'Extra Interest' : 'Interest Saved',
+          value: cPdf
+            ? formatPdfAmount(Math.abs(Number(cPdf.interestSaved || 0)))
+            : formatPdfAmount(sPdf.totalExtraPayments || 0),
+        },
+        { label: "Total You'll Pay", value: formatPdfAmount(sPdf.totalPaid) },
       ]);
 
       if (scheduleData.baselineSummary && scheduleData.comparison) {
@@ -1160,7 +1169,36 @@ async function fetchLoans() {
       pdf.setFontSize(13);
       pdf.setTextColor(...titleColor);
       pdf.text('Amortization Table', marginX, cursorY);
+
+      // Compact Past / Current / Upcoming legend right-aligned on the table header row
+      pdf.setFont(fontName, 'normal');
+      pdf.setFontSize(8.5);
+      const legendItems = [
+        { label: 'Past (Paid)', color: [156, 163, 175] },
+        { label: 'Current Month', color: [217, 119, 6] },
+        { label: 'Upcoming', color: [17, 24, 39] },
+      ];
+      let legendCursorX = pageWidth - marginX;
+      for (let idx = legendItems.length - 1; idx >= 0; idx -= 1) {
+        const item = legendItems[idx];
+        const textWidth = pdf.getTextWidth(item.label);
+        legendCursorX -= textWidth;
+        pdf.setTextColor(...labelColor);
+        pdf.text(item.label, legendCursorX, cursorY);
+        legendCursorX -= 8;
+        pdf.setFillColor(...item.color);
+        pdf.circle(legendCursorX, cursorY - 2.6, 2.5, 'F');
+        legendCursorX -= 16;
+      }
       cursorY += 10;
+
+      const exportNow = new Date();
+      const rowStatuses = scheduleData.schedule.map((row) => {
+        const isCurrentPeriod =
+          new Date(row.fromDate) <= exportNow && new Date(row.toDate) > exportNow;
+        const isPastAmrt = row.tranType === 'Amrt' && !isCurrentPeriod;
+        return { isCurrentPeriod, isPastAmrt };
+      });
 
       const tableBody = scheduleData.schedule.map((row) => [
         row.period,
@@ -1169,7 +1207,7 @@ async function fetchLoans() {
         formatPdfAmount(row.openingBalance, false),
         formatPdfAmount(row.extraPayment, false),
         `${Number(row.rateAnnualPct || 0).toFixed(2)}%`,
-        formatPdfAmount(row.emiFixed, false),
+        formatPdfAmount(row.emi ?? row.emiFixed, false),
         formatPdfAmount(row.interest, false),
         formatPdfAmount(row.principalComponent, false),
         formatPdfAmount(row.closingBalance, false),
@@ -1194,10 +1232,30 @@ async function fetchLoans() {
         didParseCell: (data) => {
           if (data.section === 'body') {
             const originalRow = scheduleData.schedule[data.row.index];
-            if (originalRow?.recastTriggered) {
-              data.cell.styles.fillColor = [236, 253, 245]; // soft emerald tint for EMI recast
-            } else if (originalRow && originalRow.extraPayment > 0) {
-              data.cell.styles.fillColor = [243, 244, 246]; // soft silver gray for tenure cut
+            const status = rowStatuses[data.row.index];
+
+            if (status?.isCurrentPeriod) {
+              data.cell.styles.fillColor = [254, 249, 195]; // warm highlight for active current period
+              data.cell.styles.textColor = [17, 24, 39];
+              data.cell.styles.fontStyle = 'bold';
+            } else {
+              if (status?.isPastAmrt) {
+                data.cell.styles.textColor = [107, 114, 128]; // muted contrast for past Amrt rows
+              }
+              if (originalRow?.recastTriggered) {
+                data.cell.styles.fillColor = [236, 253, 245]; // soft emerald tint for EMI recast
+              } else if (originalRow && originalRow.extraPayment > 0) {
+                data.cell.styles.fillColor = [243, 244, 246]; // soft silver gray for tenure cut
+              }
+            }
+          }
+        },
+        didDrawCell: (data) => {
+          if (data.section === 'body' && data.column.index === 0) {
+            const status = rowStatuses[data.row.index];
+            if (status?.isCurrentPeriod) {
+              pdf.setFillColor(217, 119, 6);
+              pdf.rect(data.cell.x, data.cell.y, 2.5, data.cell.height, 'F');
             }
           }
         },
@@ -1214,10 +1272,15 @@ async function fetchLoans() {
           halign: 'center',
         },
         headStyles: {
+          font: fontName,
           fillColor: [31, 41, 55],
           textColor: [255, 255, 255],
           fontStyle: 'bold',
           halign: 'center',
+        },
+        bodyStyles: {
+          // Helvetica uses uniform tabular digit widths (0-9) in PDF so commas & figures align vertically
+          font: 'helvetica',
         },
         alternateRowStyles: {
           fillColor: [248, 250, 252],
