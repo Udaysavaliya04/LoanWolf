@@ -3040,14 +3040,15 @@ async function fetchLoans() {
                 </div>
               )}
 
-              <div style={{ marginTop: '0.6rem' }}>
+              <div style={{ marginTop: '0.85rem' }}>
                 <button
                   type="button"
                   className="primary-btn"
+                  style={{ width: '100%' }}
                   onClick={runAdvisor}
                   disabled={runningAdvice}
                 >
-                  {runningAdvice ? 'Calculating…' : 'Get an advice'}
+                  {runningAdvice ? 'Calculating…' : 'Calculate plan'}
                 </button>
               </div>
             </div>
@@ -3147,8 +3148,38 @@ async function fetchLoans() {
                   )}
                 </div>
               ) : (
-                <p className="muted">
-                </p>
+                <div className="advisor-summary advisor-empty-state">
+                  <h4>
+                    {advisorMode === 'extra'
+                      ? 'Annual surplus preview'
+                      : 'Target payoff planner'}
+                  </h4>
+                  <p className="muted" style={{ margin: '0 0 0.9rem', lineHeight: 1.5 }}>
+                    {advisorMode === 'extra'
+                      ? 'Enter how much extra you can prepay each year and choose whether to cut your loan tenure or lower your monthly EMI.'
+                      : 'Pick your ideal debt-free date to calculate the annual extra principal needed to reach it on schedule.'}
+                  </p>
+                  {scheduleData?.summary && (
+                    <div className="advisor-summary-grid">
+                      <div>
+                        <div className="chart-card-subtitle">Current EMI</div>
+                        <div>{formatMoney(scheduleData.summary.currentEmi || 0)}</div>
+                      </div>
+                      <div>
+                        <div className="chart-card-subtitle">Total interest</div>
+                        <div>{formatMoney(scheduleData.summary.totalInterest || 0)}</div>
+                      </div>
+                      <div>
+                        <div className="chart-card-subtitle">Payoff date</div>
+                        <div>
+                          {scheduleData.summary.payoffDate
+                            ? formatDate(scheduleData.summary.payoffDate)
+                            : '-'}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
               )}
             </div>
           </>
