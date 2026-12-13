@@ -844,7 +844,7 @@ async function fetchLoans() {
 
   const exportScheduleAsPdf = async () => {
     if (!scheduleData) {
-      setError('Generate schedule before exporting PDF');
+      setError('Schedule is not ready to export yet');
       return;
     }
     try {
@@ -2244,10 +2244,8 @@ async function fetchLoans() {
       <section className="panel panel-full" id="schedule" ref={scheduleSectionRef}>
         <div className="panel-header">
           <h2>Amortization schedule</h2>
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button onClick={loadSchedule} className="primary-btn" disabled={loadingSchedule}>
-              {loadingSchedule ? 'Calculating…' : 'Generate schedule'}
-            </button>
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+            {loadingSchedule && <span className="muted">Calculating…</span>}
             <button
               type="button"
               className="secondary-btn"
@@ -2260,7 +2258,7 @@ async function fetchLoans() {
         </div>
         {!scheduleData ? (
           <p className="muted">
-            Select a loan and click &quot;Generate schedule&quot; to see detailed cashflows.
+            {loadingSchedule ? 'Calculating schedule…' : 'Select a loan to see detailed cashflows.'}
           </p>
         ) : (
           <>
