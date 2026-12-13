@@ -3081,8 +3081,8 @@ async function fetchLoans() {
         ) : (
           <div className="scenarios-table-container">
             <div className="scenarios-form-panel">
-              <form id="scenario-form" onSubmit={submitSaveScenario} className="form" style={{ display: 'flex', flexDirection: 'row', gap: '1.5rem', flexWrap: 'wrap' }}>
-                <div style={{ flex: '1 1 250px' }} className="form-row">
+              <form id="scenario-form" onSubmit={submitSaveScenario} className="scenario-form-grid">
+                <div className="form-row">
                   <label>Scenario Name</label>
                   <input
                     type="text"
@@ -3092,7 +3092,7 @@ async function fetchLoans() {
                     required
                   />
                 </div>
-                <div style={{ flex: '1 1 250px' }} className="form-row">
+                <div className="form-row">
                   <label>Hypothetical Prepayment (₹)</label>
                   <input
                     type="number"
@@ -3104,7 +3104,7 @@ async function fetchLoans() {
                     required
                   />
                 </div>
-                <div style={{ flex: '1 1 250px' }} className="form-row">
+                <div className="form-row">
                   <label>Target Prepayment Date</label>
                   <input
                     type="date"
@@ -3113,11 +3113,17 @@ async function fetchLoans() {
                     required
                   />
                 </div>
-                <div style={{ flex: '1 1 250px' }} className="form-row">
+                <div className="form-row">
                   <label>Prepayment Strategy</label>
-                  <div className="impact-mode-toggle impact-mode-toggle-compact">
+                  <div
+                    className="impact-mode-toggle impact-mode-toggle-compact"
+                    role="radiogroup"
+                    aria-label="Prepayment strategy"
+                  >
                     <button
                       type="button"
+                      role="radio"
+                      aria-checked={scenarioForm.impactMode === 'REDUCE_TENURE'}
                       className={`impact-mode-btn${scenarioForm.impactMode === 'REDUCE_TENURE' ? ' active' : ''}`}
                       onClick={() => setScenarioForm((prev) => ({ ...prev, impactMode: 'REDUCE_TENURE' }))}
                     >
@@ -3125,6 +3131,8 @@ async function fetchLoans() {
                     </button>
                     <button
                       type="button"
+                      role="radio"
+                      aria-checked={scenarioForm.impactMode === 'REDUCE_EMI'}
                       className={`impact-mode-btn${scenarioForm.impactMode === 'REDUCE_EMI' ? ' active' : ''}`}
                       onClick={() => setScenarioForm((prev) => ({ ...prev, impactMode: 'REDUCE_EMI' }))}
                     >
@@ -3154,7 +3162,7 @@ async function fetchLoans() {
                     {scenariosBaseline.vanilla && (
                       <tr className="row-vanilla">
                         <td>
-                          <strong>Original Terms (Baseline)</strong>
+                          <strong>Original</strong>
                         </td>
                         <td>-</td>
                         <td>{formatMoney(scenariosBaseline.vanilla.summary.totalInterest)}</td>
@@ -3185,7 +3193,7 @@ async function fetchLoans() {
                         </td>
                         <td>
                           {Math.max(0, scenariosBaseline.current.comparison.monthsSaved) > 0
-                            ? `${Math.max(0, scenariosBaseline.current.comparison.monthsSaved)} months`
+                            ? `${Math.max(0, scenariosBaseline.current.comparison.monthsSaved)} months saved`
                             : '-'}
                         </td>
                         <td style={{ textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.75rem' }}>Locked</td>

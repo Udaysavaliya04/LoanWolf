@@ -4111,6 +4111,34 @@ html {
   margin-bottom: 0;
 }
 
+.scenario-form-grid {
+  display: grid;
+  grid-template-columns: minmax(170px, 1.1fr) minmax(150px, 0.9fr) minmax(145px, 0.85fr) minmax(290px, 1.35fr);
+  gap: 1rem;
+  align-items: end;
+}
+
+.scenario-form-grid .form-row {
+  margin-bottom: 0;
+}
+
+.scenario-form-grid .form-row input {
+  height: 38px;
+  box-sizing: border-box;
+}
+
+@media (max-width: 1024px) {
+  .scenario-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .scenario-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .scenarios-results-panel {
   padding: 0;
   margin-top: 1.25rem;
@@ -4254,7 +4282,26 @@ html {
 .impact-mode-toggle-compact .impact-mode-btn {
   align-items: flex-start;
   justify-content: center;
-  padding: 0.55rem 0.75rem 0.55rem 2.35rem;
+  min-height: 38px;
+  padding: 0.45rem 0.75rem 0.45rem 2.25rem;
+}
+
+.impact-mode-toggle-compact .impact-mode-btn::before {
+  left: 0.75rem;
+  width: 14px;
+  height: 14px;
+}
+
+.impact-mode-toggle-compact .impact-mode-btn::after {
+  left: 0.75rem;
+  width: 6px;
+  height: 6px;
+  margin-left: 4px;
+}
+
+.impact-mode-toggle-compact .impact-mode-btn strong {
+  white-space: nowrap;
+  font-size: 0.81rem;
 }
 
 .impact-mode-btn strong {
@@ -4578,6 +4625,9 @@ html {
   .prepay-compare-grid,
   .impact-mode-toggle {
     grid-template-columns: 1fr;
+  }
+  .impact-mode-toggle.impact-mode-toggle-compact {
+    grid-template-columns: 1fr 1fr;
   }
   .emi-recast-banner {
     grid-template-columns: repeat(2, minmax(0, 1fr));
