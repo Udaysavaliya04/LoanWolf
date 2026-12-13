@@ -13,7 +13,7 @@ import LoanEducation from './components/LoanEducation';
 import SupportPage from './components/SupportPage';
 import EditEventModal from './components/EditEventModal';
 
-// Caching variables for Inter PDF fonts
+// Caching variables for IBM Plex Sans PDF fonts (native tabular digits 0-9)
 let cachedRegularFont = null;
 let cachedBoldFont = null;
 
@@ -27,12 +27,12 @@ function arrayBufferToBase64(buffer) {
   return window.btoa(binary);
 }
 
-async function loadInterFonts(pdfInstance) {
+async function loadPdfFonts(pdfInstance) {
   try {
     if (!cachedRegularFont || !cachedBoldFont) {
       const [regRes, boldRes] = await Promise.all([
-        fetch('https://fonts.gstatic.com/s/inter/v20/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuLyfMZg.ttf'),
-        fetch('https://fonts.gstatic.com/s/inter/v20/UcCO3FwrK3iLTeHuS_nVMrMxCp50SjIw2boKoduKmMEVuFuYMZg.ttf')
+        fetch('https://fonts.gstatic.com/s/ibmplexsans/v23/zYXGKVElMYYaJe8bpLHnCwDKr932-G7dytD-Dmu1swZSAXcomDVmadSD6llDB6g9.ttf'),
+        fetch('https://fonts.gstatic.com/s/ibmplexsans/v23/zYXGKVElMYYaJe8bpLHnCwDKr932-G7dytD-Dmu1swZSAXcomDVmadSDDV5DB6g9.ttf')
       ]);
 
       if (!regRes.ok || !boldRes.ok) {
@@ -48,15 +48,15 @@ async function loadInterFonts(pdfInstance) {
       cachedBoldFont = arrayBufferToBase64(boldBuf);
     }
 
-    pdfInstance.addFileToVFS('Inter-Regular.ttf', cachedRegularFont);
-    pdfInstance.addFont('Inter-Regular.ttf', 'Inter', 'normal');
+    pdfInstance.addFileToVFS('IBMPlexSans-Regular.ttf', cachedRegularFont);
+    pdfInstance.addFont('IBMPlexSans-Regular.ttf', 'IBMPlexSans', 'normal');
 
-    pdfInstance.addFileToVFS('Inter-Bold.ttf', cachedBoldFont);
-    pdfInstance.addFont('Inter-Bold.ttf', 'Inter', 'bold');
-    
+    pdfInstance.addFileToVFS('IBMPlexSans-Bold.ttf', cachedBoldFont);
+    pdfInstance.addFont('IBMPlexSans-Bold.ttf', 'IBMPlexSans', 'bold');
+
     return true;
   } catch (err) {
-    console.warn('Inter font failed to load, falling back to Helvetica:', err);
+    console.warn('IBM Plex Sans font failed to load, falling back to Helvetica:', err);
     return false;
   }
 }
@@ -929,22 +929,27 @@ async function fetchLoans() {
       setError('');
 
       const pdf = new jsPDF('p', 'pt', 'a4');
-      const hasInter = await loadInterFonts(pdf);
-      const fontName = hasInter ? 'Inter' : 'helvetica';
+      const hasCustomFont = await loadPdfFonts(pdf);
+      const fontName = hasCustomFont ? 'IBMPlexSans' : 'helvetica';
       pdf.setCharSpace(0);
 
       const pageWidth = pdf.internal.pageSize.getWidth();
       const pageHeight = pdf.internal.pageSize.getHeight();
       const marginX = 28;
       const contentWidth = pageWidth - marginX * 2;
-      const headerTop = 18;
-      const headerBottomY = 54;
-      const contentTop = 70;
+      const headerTop = 20;
+      const headerBottomY = 56;
+      const contentTop = 72;
       const footerY = pageHeight - 18;
-      const lineColor = [218, 222, 227];
-      const titleColor = [17, 24, 39];
-      const labelColor = [75, 85, 99];
-      const successColor = [22, 163, 74];
+      const lineColor = [226, 232, 240];
+      const titleColor = [15, 23, 42];
+      const labelColor = [71, 85, 105];
+      const mutedColor = [100, 116, 139];
+      const brandBlue = [37, 99, 235];
+      const brandIndigo = [79, 70, 229];
+      const brandTeal = [13, 148, 136];
+      const brandAmber = [217, 119, 6];
+      const successColor = [21, 128, 61];
       const currencyCode = (currentUser?.currency || 'INR').toUpperCase();
 
       const formatPdfAmount = (value, includeCurrency = true) => {
@@ -985,8 +990,16 @@ async function fetchLoans() {
       let cursorY = contentTop;
 
       const drawPageChrome = (pageNo, totalPages) => {
+        // Subtle 3pt top brand accent bar
+        pdf.setFillColor(...titleColor);
+        pdf.rect(0, 0, pageWidth * 0.65, 3, 'F');
+        pdf.setFillColor(...brandBlue);
+        pdf.rect(pageWidth * 0.65, 0, pageWidth * 0.25, 3, 'F');
+        pdf.setFillColor(...successColor);
+        pdf.rect(pageWidth * 0.9, 0, pageWidth * 0.1, 3, 'F');
+
         pdf.setFont(fontName, 'bold');
-        pdf.setFontSize(12.5);
+        pdf.setFontSize(13);
         pdf.setTextColor(...titleColor);
         pdf.text('LoanWolf Amortization Statement', marginX, headerTop + 9);
 
@@ -1010,7 +1023,7 @@ async function fetchLoans() {
         pdf.line(marginX, headerBottomY, pageWidth - marginX, headerBottomY);
 
         pdf.setFontSize(8);
-        pdf.setTextColor(...labelColor);
+        pdf.setTextColor(...mutedColor);
         pdf.line(marginX, footerY - 10, pageWidth - marginX, footerY - 10);
         pdf.text(`Currency: ${currencyCode}  ·  ${methodLabel}`, marginX, footerY);
         pdf.text(`Page ${pageNo} of ${totalPages}`, pageWidth - marginX, footerY, {
@@ -1024,13 +1037,15 @@ async function fetchLoans() {
         cursorY = contentTop;
       };
 
-      // Sanction & Loan Terms Strip (HDFC-style reference bar)
+      // Sanction & Loan Terms Strip (cool slate card + deep navy left accent)
       pdf.setFillColor(248, 250, 252);
       pdf.setDrawColor(203, 213, 225);
       pdf.setLineWidth(0.75);
-      pdf.roundedRect(marginX, cursorY, contentWidth, 38, 4, 4, 'FD');
+      pdf.roundedRect(marginX, cursorY, contentWidth, 40, 4, 4, 'FD');
+      pdf.setFillColor(...titleColor);
+      pdf.rect(marginX, cursorY + 4, 3, 32, 'F');
 
-      const stripCols = [marginX + 10, marginX + 190, marginX + 370];
+      const stripCols = [marginX + 12, marginX + 194, marginX + 372];
       const topStrip = [
         ['Loan Amount:', formatPdfAmount(scheduleData.loan?.principal || 0)],
         ['Interest Rate:', `${Number(scheduleData.loan?.annualInterestRate || 0).toFixed(2)}% p.a.`],
@@ -1048,7 +1063,7 @@ async function fetchLoans() {
       ];
 
       [topStrip, bottomStrip].forEach((rowItems, rIdx) => {
-        const y = cursorY + (rIdx === 0 ? 14 : 29);
+        const y = cursorY + (rIdx === 0 ? 15 : 30);
         rowItems.forEach(([lbl, val], cIdx) => {
           const x = stripCols[cIdx];
           pdf.setFont(fontName, 'normal');
@@ -1056,19 +1071,19 @@ async function fetchLoans() {
           pdf.setTextColor(...labelColor);
           pdf.text(lbl, x, y);
           const lblWidth = pdf.getTextWidth(lbl);
-          pdf.setFont('helvetica', 'bold');
+          pdf.setFont(fontName, 'bold');
           pdf.setTextColor(...titleColor);
           pdf.text(val, x + lblWidth + 5, y);
         });
       });
-      cursorY += 48;
+      cursorY += 52;
 
-      // 6-Card Hero KPI Grid (matching the on-screen 2x3 layout)
+      // 6-Card Hero KPI Grid (matching the on-screen 2x3 layout with subtle fintech accents)
       const drawKpiGrid = (items) => {
-        const gap = 8;
+        const gap = 9;
         const cols = 3;
         const cardWidth = (contentWidth - gap * (cols - 1)) / cols;
-        const cardHeight = 46;
+        const cardHeight = 48;
 
         items.forEach((item, index) => {
           const col = index % cols;
@@ -1076,35 +1091,38 @@ async function fetchLoans() {
           const x = marginX + col * (cardWidth + gap);
           const y = cursorY + row * (cardHeight + gap);
 
-          if (item.accent === 'emerald') {
-            pdf.setFillColor(236, 253, 245);
-            pdf.setDrawColor(134, 239, 172);
-          } else {
-            pdf.setFillColor(248, 250, 252);
-            pdf.setDrawColor(203, 213, 225);
-          }
+          const [bgR, bgG, bgB] = item.bg || [248, 250, 252];
+          const [bdR, bdG, bdB] = item.border || [203, 213, 225];
+          const [acR, acG, acB] = item.accentBar || [100, 116, 139];
+
+          pdf.setFillColor(bgR, bgG, bgB);
+          pdf.setDrawColor(bdR, bdG, bdB);
           pdf.setLineWidth(0.75);
           pdf.roundedRect(x, y, cardWidth, cardHeight, 4, 4, 'FD');
 
-          pdf.setFont(fontName, 'normal');
-          pdf.setFontSize(7.5);
-          pdf.setTextColor(...labelColor);
-          pdf.text(item.label, x + 9, y + 13);
+          // Crisp 2.5pt left color bar inside card
+          pdf.setFillColor(acR, acG, acB);
+          pdf.rect(x, y + 5, 2.5, cardHeight - 10, 'F');
 
-          pdf.setFont('helvetica', 'bold');
-          pdf.setFontSize(10.5);
-          pdf.setTextColor(...(item.accent === 'emerald' ? successColor : titleColor));
-          pdf.text(item.value, x + 9, y + 28);
+          pdf.setFont(fontName, 'normal');
+          pdf.setFontSize(7.4);
+          pdf.setTextColor(...labelColor);
+          pdf.text(item.label, x + 10, y + 13.5);
+
+          pdf.setFont(fontName, 'bold');
+          pdf.setFontSize(10.8);
+          pdf.setTextColor(...(item.valueColor || titleColor));
+          pdf.text(item.value, x + 10, y + 29);
 
           if (item.sub) {
             pdf.setFont(fontName, 'normal');
-            pdf.setFontSize(6.8);
-            pdf.setTextColor(...labelColor);
-            pdf.text(item.sub, x + 9, y + 39);
+            pdf.setFontSize(6.9);
+            pdf.setTextColor(...mutedColor);
+            pdf.text(item.sub, x + 10, y + 41);
           }
         });
 
-        cursorY += Math.ceil(items.length / cols) * (cardHeight + gap) + 4;
+        cursorY += Math.ceil(items.length / cols) * (cardHeight + gap) + 5;
       };
 
       const pdfActualOutstanding =
@@ -1123,6 +1141,9 @@ async function fetchLoans() {
         {
           label: 'Balance Left Today',
           value: formatPdfAmount(pdfActualOutstanding),
+          accentBar: brandBlue,
+          bg: [248, 250, 252],
+          border: [191, 219, 254],
           sub:
             plannedExtraPdf > 0
               ? `Prepaid: ${formatPdfAmount(completedExtraPdf)} · Planned: ${formatPdfAmount(plannedExtraPdf)}`
@@ -1133,6 +1154,9 @@ async function fetchLoans() {
         {
           label: 'Monthly EMI',
           value: formatPdfAmount(sPdf.currentEmi || 0),
+          accentBar: brandIndigo,
+          bg: [248, 250, 252],
+          border: [203, 213, 225],
           sub:
             sPdf.emiRecastCount > 0 && sPdf.finalRegularEmi < sPdf.currentEmi
               ? `Drops to ${formatPdfAmount(sPdf.finalRegularEmi)}/mo later`
@@ -1143,6 +1167,9 @@ async function fetchLoans() {
         {
           label: 'Loan Ends On',
           value: sPdf.payoffDate ? formatDate(sPdf.payoffDate) : 'Not finished in term',
+          accentBar: brandTeal,
+          bg: [248, 250, 252],
+          border: [203, 213, 225],
           sub: `${scheduleData.schedule.length.toLocaleString()} months${
             monthsSavedPdf > 0 ? ` · ${monthsSavedPdf} mos earlier` : ''
           }`,
@@ -1150,6 +1177,9 @@ async function fetchLoans() {
         {
           label: 'Total Interest',
           value: formatPdfAmount(sPdf.totalInterest),
+          accentBar: brandAmber,
+          bg: [255, 251, 235],
+          border: [253, 230, 138],
           sub: `${interestPctPdf}% of total you pay`,
         },
         {
@@ -1157,7 +1187,10 @@ async function fetchLoans() {
           value: cPdf
             ? formatPdfAmount(Math.abs(interestSavedPdf))
             : formatPdfAmount(sPdf.totalExtraPayments || 0),
-          accent: cPdf && interestSavedPdf > 0 ? 'emerald' : null,
+          accentBar: cPdf && interestSavedPdf < 0 ? brandAmber : successColor,
+          valueColor: cPdf && interestSavedPdf < 0 ? brandAmber : successColor,
+          bg: cPdf && interestSavedPdf < 0 ? [255, 251, 235] : [236, 253, 245],
+          border: cPdf && interestSavedPdf < 0 ? [253, 230, 138] : [134, 239, 172],
           sub:
             bPdf && cPdf
               ? `Down from ${formatPdfAmount(bPdf.totalInterest)} (-${
@@ -1170,50 +1203,95 @@ async function fetchLoans() {
         {
           label: "Total You'll Pay",
           value: formatPdfAmount(sPdf.totalPaid),
+          accentBar: titleColor,
+          bg: [248, 250, 252],
+          border: [203, 213, 225],
           sub:
             sPdf.totalExtraPayments > 0
-              ? `EMI ${formatPdfAmount(sPdf.totalPrincipalPaid)} + Prepay ${formatPdfAmount(sPdf.totalExtraPayments)}`
-              : `Loan + Interest`,
+              ? `Prin ${formatPdfAmount(sPdf.totalPrincipalPaid)} + Prepay ${formatPdfAmount(sPdf.totalExtraPayments)}`
+              : 'Loan + Interest',
         },
       ]);
 
-      // Comparison vs Original Plan Banner
+      // Clean 3-Column Comparison vs Original Plan Strip (spacious & color-coded)
       if (bPdf && cPdf) {
         pdf.setFillColor(248, 250, 252);
         pdf.setDrawColor(203, 213, 225);
         pdf.setLineWidth(0.75);
-        pdf.roundedRect(marginX, cursorY, contentWidth, 34, 4, 4, 'FD');
+        pdf.roundedRect(marginX, cursorY, contentWidth, 42, 4, 4, 'FD');
+
+        // Col 1: Original Plan
+        const col1X = marginX + 12;
+        const col2X = marginX + 190;
+        const col3X = marginX + 368;
+        const col3W = contentWidth - 368 - 4;
+
+        // Vertical dividers
+        pdf.setDrawColor(226, 232, 240);
+        pdf.line(col2X - 10, cursorY + 7, col2X - 10, cursorY + 35);
+
+        // Right emerald highlight panel inside Col 3
+        pdf.setFillColor(236, 253, 245);
+        pdf.setDrawColor(167, 243, 208);
+        pdf.roundedRect(col3X, cursorY + 4, col3W, 34, 3, 3, 'FD');
 
         pdf.setFont(fontName, 'bold');
-        pdf.setFontSize(8);
-        pdf.setTextColor(...titleColor);
-        pdf.text('Comparison vs Original Plan', marginX + 10, cursorY + 12);
+        pdf.setFontSize(6.8);
+        pdf.setTextColor(...mutedColor);
+        pdf.text('ORIGINAL PLAN', col1X, cursorY + 13);
 
         pdf.setFont(fontName, 'normal');
-        pdf.setFontSize(7.5);
+        pdf.setFontSize(7.6);
         pdf.setTextColor(...labelColor);
+        pdf.text(`Interest: ${formatPdfAmount(bPdf.totalInterest)}`, col1X, cursorY + 24);
         pdf.text(
-          `Original: Interest ${formatPdfAmount(bPdf.totalInterest)} · Total ${formatPdfAmount(bPdf.totalPaid)} · Payoff ${formatDate(bPdf.payoffDate)}`,
-          pageWidth - marginX - 10,
-          cursorY + 12,
-          { align: 'right' }
+          `Total: ${formatPdfAmount(bPdf.totalPaid)} · ${formatDate(bPdf.payoffDate)}`,
+          col1X,
+          cursorY + 34
         );
 
         pdf.setFont(fontName, 'bold');
+        pdf.setFontSize(6.8);
+        pdf.setTextColor(...brandBlue);
+        pdf.text('YOUR UPDATED PLAN', col2X, cursorY + 13);
+
+        pdf.setFont(fontName, 'normal');
+        pdf.setFontSize(7.6);
+        pdf.setTextColor(...titleColor);
+        pdf.text(`Interest: ${formatPdfAmount(sPdf.totalInterest)}`, col2X, cursorY + 24);
+        pdf.text(
+          `Total: ${formatPdfAmount(sPdf.totalPaid)} · ${formatDate(sPdf.payoffDate)}`,
+          col2X,
+          cursorY + 34
+        );
+
+        pdf.setFont(fontName, 'bold');
+        pdf.setFontSize(6.8);
         pdf.setTextColor(...successColor);
-        const recastNote =
+        pdf.text('NET IMPACT', col3X + 8, cursorY + 13);
+
+        pdf.setFontSize(8);
+        pdf.text(
+          `Saved ${formatPdfAmount(Math.max(0, interestSavedPdf))}`,
+          col3X + 8,
+          cursorY + 24
+        );
+        pdf.setFont(fontName, 'normal');
+        pdf.setFontSize(7.2);
+        const recastTxt =
           (sPdf.totalEmiReduction || 0) > 0
-            ? `  ·  EMI reduced: -${formatPdfAmount(sPdf.totalEmiReduction)}/mo (${sPdf.emiRecastCount} recast${sPdf.emiRecastCount === 1 ? '' : 's'})`
+            ? ` · -${formatPdfAmount(sPdf.totalEmiReduction)}/mo`
             : '';
         pdf.text(
-          `Savings: ${formatPdfAmount(Math.max(0, interestSavedPdf))} interest saved  ·  ${Math.max(0, monthsSavedPdf)} months earlier${recastNote}`,
-          marginX + 10,
-          cursorY + 26
+          `${Math.max(0, monthsSavedPdf)} mos earlier${recastTxt}`,
+          col3X + 8,
+          cursorY + 34
         );
-        cursorY += 44;
+
+        cursorY += 58;
       }
 
-      // Table Header & Legend
+      // Table Header & Legend (generous spacing above table)
       ensurePageSpace(36);
       pdf.setFont(fontName, 'bold');
       pdf.setFontSize(11);
@@ -1223,9 +1301,9 @@ async function fetchLoans() {
       pdf.setFont(fontName, 'normal');
       pdf.setFontSize(7.5);
       const legendItems = [
-        { label: 'Past (Amrt)', color: [156, 163, 175] },
-        { label: 'Current Month (Now)', color: [217, 119, 6] },
-        { label: 'Upcoming (Proj)', color: [17, 24, 39] },
+        { label: 'Past (Amrt)', color: [148, 163, 184] },
+        { label: 'Current Month (Now)', color: brandAmber },
+        { label: 'Upcoming (Proj)', color: titleColor },
       ];
       let legendCursorX = pageWidth - marginX;
       for (let idx = legendItems.length - 1; idx >= 0; idx -= 1) {
@@ -1242,12 +1320,14 @@ async function fetchLoans() {
       cursorY += 8;
 
       const exportNow = new Date();
-      const rowStatuses = scheduleData.schedule.map((row) => {
+      const rowStatuses = scheduleData.schedule.map((row, idx) => {
         const isCurrentPeriod =
           new Date(row.fromDate) <= exportNow && new Date(row.toDate) > exportNow;
         const isPastAmrt = row.tranType === 'Amrt' && !isCurrentPeriod;
         const typeLabel = isCurrentPeriod ? 'Now' : isPastAmrt ? 'Amrt' : 'Proj';
-        return { isCurrentPeriod, isPastAmrt, typeLabel };
+        const prevRate = idx > 0 ? Number(scheduleData.schedule[idx - 1].rateAnnualPct) : Number(row.rateAnnualPct);
+        const rateDelta = Number(row.rateAnnualPct) - prevRate;
+        return { isCurrentPeriod, isPastAmrt, typeLabel, rateDelta };
       });
 
       const tableBody = scheduleData.schedule.map((row, idx) => {
@@ -1297,17 +1377,36 @@ async function fetchLoans() {
 
             if (status?.isCurrentPeriod) {
               data.cell.styles.fillColor = [254, 249, 195];
-              data.cell.styles.textColor = [17, 24, 39];
+              data.cell.styles.textColor = [15, 23, 42];
               data.cell.styles.fontStyle = 'bold';
+              if (data.column.index === 1) {
+                data.cell.styles.textColor = [180, 83, 9];
+              }
             } else {
               if (status?.isPastAmrt) {
-                data.cell.styles.textColor = [107, 114, 128];
+                data.cell.styles.textColor = [100, 116, 139];
               }
               if (originalRow?.recastTriggered) {
                 data.cell.styles.fillColor = [236, 253, 245];
               } else if (originalRow && originalRow.extraPayment > 0) {
-                data.cell.styles.fillColor = [243, 244, 246];
+                data.cell.styles.fillColor = [241, 245, 249];
               }
+            }
+
+            // Highlight prepayments (> 0) in emerald bold
+            if (data.column.index === 5 && originalRow && originalRow.extraPayment > 0) {
+              data.cell.styles.textColor = successColor;
+              data.cell.styles.fontStyle = 'bold';
+            }
+            // Highlight ROI shifts cleanly (blue cut, amber hike)
+            if (data.column.index === 6 && Math.abs(status?.rateDelta || 0) > 0.001) {
+              data.cell.styles.textColor = status.rateDelta < 0 ? brandBlue : brandAmber;
+              data.cell.styles.fontStyle = 'bold';
+            }
+            // Final zero closing balance in emerald bold
+            if (data.column.index === 10 && originalRow && originalRow.closingBalance <= 0.01) {
+              data.cell.styles.textColor = successColor;
+              data.cell.styles.fontStyle = 'bold';
             }
           }
         },
@@ -1315,8 +1414,8 @@ async function fetchLoans() {
           if (data.section === 'body' && data.column.index === 0) {
             const status = rowStatuses[data.row.index];
             if (status?.isCurrentPeriod) {
-              pdf.setFillColor(217, 119, 6);
-              pdf.rect(data.cell.x, data.cell.y, 2.2, data.cell.height, 'F');
+              pdf.setFillColor(...brandAmber);
+              pdf.rect(data.cell.x, data.cell.y, 2.4, data.cell.height, 'F');
             }
           }
         },
@@ -1325,7 +1424,7 @@ async function fetchLoans() {
           font: fontName,
           fontSize: 7.1,
           cellPadding: { top: 2.3, right: 3, bottom: 2.3, left: 3 },
-          textColor: [17, 24, 39],
+          textColor: titleColor,
           lineColor,
           lineWidth: 0.45,
           overflow: 'hidden',
@@ -1335,15 +1434,14 @@ async function fetchLoans() {
         headStyles: {
           font: fontName,
           fontSize: 6.8,
-          cellPadding: { top: 3, right: 2.5, bottom: 3, left: 2.5 },
-          fillColor: [31, 41, 55],
+          cellPadding: { top: 3.5, right: 2.5, bottom: 3.5, left: 2.5 },
+          fillColor: [15, 23, 42],
           textColor: [255, 255, 255],
           fontStyle: 'bold',
           halign: 'center',
         },
         bodyStyles: {
-          // Helvetica uses uniform tabular digit widths (0-9) in PDF so commas & figures align vertically
-          font: 'helvetica',
+          font: fontName,
         },
         alternateRowStyles: {
           fillColor: [248, 250, 252],
@@ -1364,33 +1462,35 @@ async function fetchLoans() {
         rowPageBreak: 'avoid',
       });
 
-      // Totals Summary Footer & Legend Notes (HDFC-style closing statement block)
-      cursorY = (pdf.lastAutoTable?.finalY || cursorY) + 10;
+      // Totals Summary Footer & Legend Notes
+      cursorY = (pdf.lastAutoTable?.finalY || cursorY) + 12;
       ensurePageSpace(74);
 
       pdf.setFillColor(248, 250, 252);
       pdf.setDrawColor(148, 163, 184);
       pdf.setLineWidth(0.75);
-      pdf.roundedRect(marginX, cursorY, contentWidth, 24, 3, 3, 'FD');
+      pdf.roundedRect(marginX, cursorY, contentWidth, 26, 3, 3, 'FD');
+      pdf.setFillColor(...titleColor);
+      pdf.rect(marginX, cursorY + 3, 3, 20, 'F');
 
       pdf.setFont(fontName, 'bold');
       pdf.setFontSize(7.8);
       pdf.setTextColor(...titleColor);
-      pdf.text('TOTALS', marginX + 8, cursorY + 14.5);
+      pdf.text('TOTALS', marginX + 10, cursorY + 15.5);
 
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(7.1);
+      pdf.setFont(fontName, 'bold');
+      pdf.setFontSize(7.2);
       pdf.text(
         `Prin: ${formatPdfAmount(sPdf.totalPrincipalPaid)}  ·  Prepay: ${formatPdfAmount(sPdf.totalExtraPayments)}  ·  Interest: ${formatPdfAmount(sPdf.totalInterest)}  ·  Total Paid: ${formatPdfAmount(sPdf.totalPaid)}  ·  Closing: ${formatPdfAmount(sPdf.remainingBalance)}`,
         pageWidth - marginX - 8,
-        cursorY + 14.5,
+        cursorY + 15.5,
         { align: 'right' }
       );
-      cursorY += 36;
+      cursorY += 38;
 
       pdf.setFont(fontName, 'normal');
       pdf.setFontSize(7.2);
-      pdf.setTextColor(...labelColor);
+      pdf.setTextColor(...mutedColor);
       pdf.text(
         'Legend:  Amrt = Past Completed Period   ·   Now = Active Current Month   ·   Proj = Future Projected Period',
         marginX,
