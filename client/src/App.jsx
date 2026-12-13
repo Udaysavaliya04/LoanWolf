@@ -168,11 +168,78 @@ function App() {
   const [scheduleData, setScheduleData] = useState(null);
   const [loadingSchedule, setLoadingSchedule] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
-  const [appError, setAppError] = useState('');
+  const [toasts, setToasts] = useState([]);
+  const [confirmDialog, setConfirmDialog] = useState(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [authError, setAuthError] = useState('');
   const [authSubmitting, setAuthSubmitting] = useState(false);
   const [authWaitLevel, setAuthWaitLevel] = useState('quiet');
-  const setError = setAppError;
+  const toastTimersRef = useRef(new Map());
+  const toastIdRef = useRef(0);
+
+  const dismissToast = (id) => {
+    const timers = toastTimersRef.current.get(id);
+    if (timers) {
+      window.clearTimeout(timers.dismissTimer);
+      window.clearTimeout(timers.removeTimer);
+      toastTimersRef.current.delete(id);
+    }
+    setToasts((prev) => prev.map((t) => (t.id === id ? { ...t, exiting: true } : t)));
+    const removeTimer = window.setTimeout(() => {
+      toastTimersRef.current.delete(id);
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 220);
+    toastTimersRef.current.set(id, { dismissTimer: null, removeTimer });
+  };
+
+  const scheduleToastRemoval = (id, durationMs) => {
+    const existing = toastTimersRef.current.get(id);
+    if (existing?.dismissTimer) {
+      window.clearTimeout(existing.dismissTimer);
+    }
+    const dismissTimer = window.setTimeout(() => dismissToast(id), durationMs);
+    toastTimersRef.current.set(id, { dismissTimer, removeTimer: existing?.removeTimer || null });
+  };
+
+  const showToast = ({ type = 'success', title, subtitle = '', duration } = {}) => {
+    if (!title) return;
+    const id = ++toastIdRef.current;
+    const durationMs = duration ?? (type === 'error' ? 5000 : 3500);
+    setToasts((prev) => {
+      const active = prev.filter((t) => !t.exiting);
+      const trimmed = active.length >= 4 ? prev.slice(prev.length - 3) : prev;
+      return [...trimmed, { id, type, title, subtitle, duration: durationMs, exiting: false }];
+    });
+    scheduleToastRemoval(id, durationMs);
+  };
+
+  const setError = (msg) => {
+    if (msg) {
+      showToast({ type: 'error', title: msg });
+    }
+  };
+
+  useEffect(() => {
+    const timersMap = toastTimersRef.current;
+    return () => {
+      timersMap.forEach((entry) => {
+        if (entry.dismissTimer) window.clearTimeout(entry.dismissTimer);
+        if (entry.removeTimer) window.clearTimeout(entry.removeTimer);
+      });
+      timersMap.clear();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!confirmDialog) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !confirmBusy) {
+        setConfirmDialog(null);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [confirmDialog, confirmBusy]);
   const loanMenuRef = useRef(null);
   const loanTypeMenuRef = useRef(null);
   const eventTypeMenuRef = useRef(null);
@@ -757,7 +824,8 @@ async function fetchLoans() {
     setFeedbackText('');
     setFeedbackSuccess(false);
     setFeedbackHidden(false);
-    setAppError('');
+    setConfirmDialog(null);
+    setToasts([]);
     setAuthError('');
     window.scrollTo(0, 0);
   };
@@ -807,9 +875,12 @@ async function fetchLoans() {
       const loan = await res.json();
       setLoanForm(EMPTY_LOAN_FORM);
       await fetchLoans();
-      setLoanForm(EMPTY_LOAN_FORM);
-      await fetchLoans();
       setSelectedLoanId(loan._id);
+      showToast({
+        type: 'success',
+        title: 'Loan created',
+        subtitle: `${loan.name} · ${formatMoney(loan.principal)}`,
+      });
     } catch (e) {
       console.error(e);
       setError(e.message);
@@ -847,6 +918,11 @@ async function fetchLoans() {
       // Reset to create mode
       setEditingLoanId(null);
       setLoanForm(EMPTY_LOAN_FORM);
+      showToast({
+        type: 'success',
+        title: 'Loan updated',
+        subtitle: `${data.name} · ${formatMoney(data.principal)}`,
+      });
     } catch (err) {
       console.error(err);
       setError(err.message);
@@ -888,6 +964,14 @@ async function fetchLoans() {
       await fetchLoanDetails(selectedLoanId);
       await loadSchedule(selectedLoanId);
       await fetchScenarios(selectedLoanId);
+      showToast({
+        type: 'success',
+        title: 'Event saved',
+        subtitle:
+          payload.type === 'EXTRA_PAYMENT'
+            ? `${formatMoney(payload.amount)} on ${formatDate(payload.date)}`
+            : `${payload.newAnnualInterestRate}% p.a. on ${formatDate(payload.date)}`,
+      });
     } catch (e) {
       console.error(e);
       setError(e.message);
@@ -1510,6 +1594,11 @@ async function fetchLoans() {
       }
 
       pdf.save(fileName);
+      showToast({
+        type: 'success',
+        title: 'PDF exported',
+        subtitle: fileName,
+      });
     } catch (err) {
       console.error('Failed to export schedule', err);
       setError('Failed to generate professional PDF. Please try again.');
@@ -1752,6 +1841,8 @@ async function fetchLoans() {
         throw new Error(err.message || 'Failed to save scenario');
       }
 
+      const savedName = scenarioForm.name;
+      const savedAmount = scenarioForm.lumpSumAmount;
       setScenarioForm({
         name: '',
         lumpSumAmount: '',
@@ -1760,72 +1851,111 @@ async function fetchLoans() {
       });
       setEditingScenarioId(null);
       await fetchScenarios(selectedLoanId);
+      showToast({
+        type: 'success',
+        title: isEdit ? 'Scenario updated' : 'Scenario saved',
+        subtitle: savedName || formatMoney(savedAmount),
+      });
     } catch (err) {
       console.error(err);
       setError(err.message);
     }
   };
 
-  const handleDeleteScenario = async (scenarioId) => {
-    if (!window.confirm('Are you sure you want to delete this scenario?')) return;
-    try {
-      const res = await fetch(withBase(`/api/loans/${selectedLoanId}/scenarios/${scenarioId}`), {
-        method: 'DELETE',
-        credentials: 'include',
-      });
-      if (!res.ok) throw new Error('Failed to delete scenario');
-      await fetchScenarios(selectedLoanId);
-    } catch (err) {
-      console.error(err);
-      setError(err.message);
-    }
+  const handleDeleteScenario = (scenarioId) => {
+    const targetScenario = scenarios.find((sc) => sc._id === scenarioId);
+    setConfirmDialog({
+      title: 'Delete scenario?',
+      detail: targetScenario
+        ? `${targetScenario.name} · ${formatMoney(targetScenario.lumpSumAmount)}`
+        : '',
+      message: 'This what-if scenario will be removed from your comparison table.',
+      confirmLabel: 'Delete scenario',
+      onConfirm: async () => {
+        const res = await fetch(withBase(`/api/loans/${selectedLoanId}/scenarios/${scenarioId}`), {
+          method: 'DELETE',
+          credentials: 'include',
+        });
+        if (!res.ok) throw new Error('Failed to delete scenario');
+        await fetchScenarios(selectedLoanId);
+        showToast({
+          type: 'success',
+          title: 'Scenario deleted',
+          subtitle: targetScenario?.name || '',
+        });
+      },
+    });
   };
 
-  const handleDeleteLoan = async (loanId) => {
-    if (!window.confirm('Are you sure you want to delete this loan? This action cannot be undone.')) return;
-    try {
-      const res = await fetch(withBase(`/api/loans/${loanId}`), {
-        method: 'DELETE',
-        credentials: 'include',
-      });
-      if (!res.ok) throw new Error('Failed to delete loan');
+  const handleDeleteLoan = (loanId) => {
+    const targetLoan = loans.find((l) => l._id === loanId);
+    setConfirmDialog({
+      title: 'Delete loan?',
+      detail: targetLoan
+        ? `${targetLoan.name} · ${formatMoney(targetLoan.principal)}`
+        : '',
+      message:
+        'This permanently deletes the loan along with its events, scenarios, and schedule history.',
+      confirmLabel: 'Delete loan',
+      onConfirm: async () => {
+        const res = await fetch(withBase(`/api/loans/${loanId}`), {
+          method: 'DELETE',
+          credentials: 'include',
+        });
+        if (!res.ok) throw new Error('Failed to delete loan');
 
-      const remainingLoans = loans.filter((l) => l._id !== loanId);
-      setLoans(remainingLoans);
-      
-      if (selectedLoanId === loanId) {
-        setEvents([]);
-        if (remainingLoans.length > 0) {
+        const remainingLoans = loans.filter((l) => l._id !== loanId);
+        setLoans(remainingLoans);
+
+        if (selectedLoanId === loanId) {
+          setEvents([]);
+          if (remainingLoans.length > 0) {
             setSelectedLoanId(remainingLoans[0]._id);
-        } else {
+          } else {
             setSelectedLoanId(null);
+            setScheduleData(null);
+          }
         }
-      }
-      
-      // Update dashboard after delete
-      fetchDashboard();
-    } catch (err) {
-      console.error(err);
-      setError(err.message);
-    }
+
+        fetchDashboard();
+        showToast({
+          type: 'success',
+          title: 'Loan deleted',
+          subtitle: targetLoan?.name || '',
+        });
+      },
+    });
   };
 
-  const handleDeleteEvent = async (eventId) => {
-    if (!window.confirm('Are you sure you want to delete this event?')) return;
-    try {
-      const res = await fetch(withBase(`/api/loans/${selectedLoanId}/events/${eventId}`), {
-        method: 'DELETE',
-        credentials: 'include',
-      });
-      if (!res.ok) throw new Error('Failed to delete event');
-      
-      await fetchLoanDetails(selectedLoanId); // Refresh data
-      await loadSchedule(selectedLoanId);
-      await fetchScenarios(selectedLoanId);
-    } catch (err) {
-      console.error(err);
-      setError(err.message);
-    }
+  const handleDeleteEvent = (eventId) => {
+    const targetEvent = events.find((ev) => ev._id === eventId);
+    const eventDetail = targetEvent
+      ? targetEvent.type === 'EXTRA_PAYMENT'
+        ? `Extra payment · ${formatMoney(targetEvent.amount)} on ${formatDate(targetEvent.date)}`
+        : `Rate change · ${targetEvent.newAnnualInterestRate}% p.a. on ${formatDate(targetEvent.date)}`
+      : '';
+    setConfirmDialog({
+      title: 'Delete event?',
+      detail: eventDetail,
+      message: 'Removing this event will immediately recalculate your amortization schedule.',
+      confirmLabel: 'Delete event',
+      onConfirm: async () => {
+        const res = await fetch(withBase(`/api/loans/${selectedLoanId}/events/${eventId}`), {
+          method: 'DELETE',
+          credentials: 'include',
+        });
+        if (!res.ok) throw new Error('Failed to delete event');
+
+        await fetchLoanDetails(selectedLoanId);
+        await loadSchedule(selectedLoanId);
+        await fetchScenarios(selectedLoanId);
+        showToast({
+          type: 'success',
+          title: 'Event deleted',
+          subtitle: eventDetail,
+        });
+      },
+    });
   };
 
   const handleSaveEvent = async (updatedEvent) => {
@@ -1856,6 +1986,14 @@ async function fetchLoans() {
       await fetchLoanDetails(selectedLoanId);
       await loadSchedule(selectedLoanId);
       await fetchScenarios(selectedLoanId);
+      showToast({
+        type: 'success',
+        title: 'Event updated',
+        subtitle:
+          payload.type === 'EXTRA_PAYMENT'
+            ? `${formatMoney(payload.amount)} on ${formatDate(payload.date)}`
+            : `${payload.newAnnualInterestRate}% p.a. on ${formatDate(payload.date)}`,
+      });
     } catch (err) {
       console.error(err);
       setError(err.message);
@@ -1912,6 +2050,115 @@ async function fetchLoans() {
     }
   };
 
+  const renderScheduleSkeleton = () => (
+    <div className="schedule-skeleton" aria-busy="true" aria-label="Loading amortization schedule">
+      <div className="kpi-hero-grid">
+        {[0, 1, 2, 3, 4, 5].map((idx) => (
+          <div
+            key={idx}
+            className={`kpi-hero-card skeleton-card${idx === 4 ? ' kpi-hero-card-emerald' : ''}`}
+          >
+            <div className="kpi-hero-header">
+              <span className="skeleton-block skeleton-label" />
+              {idx !== 5 && <span className="skeleton-block skeleton-pill" />}
+            </div>
+            <div className="skeleton-block skeleton-value" />
+            {idx === 3 ? (
+              <div className="skeleton-block skeleton-bar" />
+            ) : (
+              <div className="skeleton-block skeleton-sub" />
+            )}
+          </div>
+        ))}
+      </div>
+
+      <div className="charts-row">
+        <div className="chart-card skeleton-card">
+          <div className="chart-card-header">
+            <div style={{ flex: 1 }}>
+              <div className="skeleton-block skeleton-chart-title" />
+              <div className="skeleton-block skeleton-chart-sub" />
+            </div>
+            <div className="chart-legend">
+              <span className="skeleton-block skeleton-legend-chip" />
+              <span className="skeleton-block skeleton-legend-chip" />
+            </div>
+          </div>
+          <div className="chart-card-body skeleton-chart-canvas">
+            <svg viewBox="0 0 100 40" preserveAspectRatio="none" className="chart-svg skeleton-chart-svg" aria-hidden="true">
+              <line x1="0" y1="10" x2="100" y2="10" className="skeleton-grid-line" />
+              <line x1="0" y1="22" x2="100" y2="22" className="skeleton-grid-line" />
+              <line x1="0" y1="34" x2="100" y2="34" className="skeleton-grid-line" />
+              <path d="M 2 6 Q 48 16 98 37" className="skeleton-curve-ghost" />
+              <path d="M 2 6 Q 38 22 72 37" className="skeleton-curve-accent" />
+            </svg>
+          </div>
+        </div>
+
+        <div className="chart-card skeleton-card">
+          <div className="chart-card-header">
+            <div style={{ flex: 1 }}>
+              <div className="skeleton-block skeleton-chart-title" />
+              <div className="skeleton-block skeleton-chart-sub" />
+            </div>
+            <div className="chart-legend">
+              <span className="skeleton-block skeleton-legend-chip" />
+              <span className="skeleton-block skeleton-legend-chip" />
+            </div>
+          </div>
+          <div className="chart-card-body skeleton-chart-canvas">
+            <div className="skeleton-bars-silhouette" aria-hidden="true">
+              {[76, 82, 74, 68, 62, 55, 48, 40, 31, 20].map((pct, i) => (
+                <div key={i} className="skeleton-block skeleton-bar-col" style={{ height: `${pct}%` }} />
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="schedule-toolbar">
+        <div className="schedule-legend">
+          <span className="skeleton-block skeleton-legend-chip" />
+          <span className="skeleton-block skeleton-legend-chip" />
+          <span className="skeleton-block skeleton-legend-chip" />
+        </div>
+        <span className="skeleton-block skeleton-pill" style={{ width: '132px', height: '24px' }} />
+      </div>
+
+      <div className="skeleton-table-box">
+        {[0, 1, 2, 3, 4, 5].map((row) => (
+          <div key={row} className="skeleton-table-row">
+            <span className="skeleton-block skeleton-cell-xs" />
+            <span className="skeleton-block skeleton-cell-sm" />
+            <span className="skeleton-block skeleton-cell-sm" />
+            <span className="skeleton-block skeleton-cell-md" />
+            <span className="skeleton-block skeleton-cell-sm" />
+            <span className="skeleton-block skeleton-cell-md" />
+            <span className="skeleton-block skeleton-cell-md" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
+  const renderAdvisorSkeleton = () => (
+    <div className="advisor-summary advisor-skeleton" aria-busy="true" aria-label="Calculating payoff advice">
+      <div className="skeleton-block skeleton-advisor-title" />
+      <div className="skeleton-block skeleton-advisor-line" />
+      <div className="skeleton-block skeleton-advisor-line skeleton-advisor-line-short" />
+      <div className="advisor-summary-grid" style={{ marginTop: '0.85rem' }}>
+        {[0, 1, 2].map((idx) => (
+          <div key={idx} className="skeleton-card">
+            <span className="skeleton-block skeleton-label" style={{ width: '68%' }} />
+            <div className="skeleton-block skeleton-advisor-metric" />
+          </div>
+        ))}
+      </div>
+      <div className="skeleton-block skeleton-advisor-line" style={{ marginTop: '0.5rem', width: '78%' }} />
+      <div className="skeleton-block skeleton-advisor-line" style={{ width: '62%' }} />
+    </div>
+  );
+
   if (authChecking) {
     return <LoadingSpinner />;
   }
@@ -1921,6 +2168,62 @@ async function fetchLoans() {
   return (
     <>
       {!hideBg && <div className="global-bg"></div>}
+      {toasts.length > 0 && (
+        <div className="toast-viewport" aria-live="polite" aria-atomic="false">
+          {toasts.map((toast) => (
+            <div
+              key={toast.id}
+              className={`glass-toast glass-toast-${toast.type}${toast.exiting ? ' glass-toast-exit' : ''}`}
+              role={toast.type === 'error' ? 'alert' : 'status'}
+              onMouseEnter={() => {
+                const entry = toastTimersRef.current.get(toast.id);
+                if (entry?.dismissTimer) {
+                  window.clearTimeout(entry.dismissTimer);
+                }
+              }}
+              onMouseLeave={() => {
+                if (!toast.exiting) {
+                  scheduleToastRemoval(toast.id, 1800);
+                }
+              }}
+            >
+              <span className="glass-toast-icon" aria-hidden="true">
+                {toast.type === 'error' ? (
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                    <circle cx="12" cy="12" r="9" />
+                    <line x1="12" y1="8" x2="12" y2="12" />
+                    <line x1="12" y1="16" x2="12.01" y2="16" />
+                  </svg>
+                ) : (
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                )}
+              </span>
+              <div className="glass-toast-body">
+                <div className="glass-toast-title">{toast.title}</div>
+                {toast.subtitle && <div className="glass-toast-subtitle">{toast.subtitle}</div>}
+              </div>
+              <button
+                type="button"
+                className="glass-toast-close"
+                onClick={() => dismissToast(toast.id)}
+                aria-label="Dismiss notification"
+              >
+                <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+              </button>
+              <span
+                className="glass-toast-progress"
+                style={{ '--toast-duration': `${toast.duration}ms` }}
+                aria-hidden="true"
+              />
+            </div>
+          ))}
+        </div>
+      )}
       <Routes>
         <Route path="/" element={
         !currentUser ? <HomePage /> : <Navigate to="/dashboard" replace />
@@ -2105,8 +2408,6 @@ async function fetchLoans() {
           </div>
         </div>
       </header>
-
-      {appError && <div className="error-banner">{appError}</div>}
 
       <main className="layout animate-blur-in delay-100" id="dashboard">
         <section className="panel create-loan-panel">
@@ -2589,21 +2890,20 @@ async function fetchLoans() {
         <div className="panel-header">
           <h2>Amortization schedule</h2>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-            {loadingSchedule && <span className="muted">Calculating…</span>}
             <button
               type="button"
               className="secondary-btn"
               onClick={exportScheduleAsPdf}
-              disabled={!scheduleData || exportingPdf}
+              disabled={!scheduleData || loadingSchedule || exportingPdf}
             >
               {exportingPdf ? 'Exporting PDF...' : 'Export as PDF'}
             </button>
           </div>
         </div>
-        {!scheduleData ? (
-          <p className="muted">
-            {loadingSchedule ? 'Calculating schedule…' : 'Select a loan to see detailed cashflows.'}
-          </p>
+        {loadingSchedule ? (
+          renderScheduleSkeleton()
+        ) : !scheduleData ? (
+          <p className="muted">Select a loan to see detailed cashflows.</p>
         ) : (
           <>
             {floatingScheduleHeader.visible && (
@@ -3208,7 +3508,19 @@ async function fetchLoans() {
                     )}
 
                     {/* 3. Saved Custom Scenarios list */}
-                    {scenarios.length === 0 ? (
+                    {loadingScenarios && scenarios.length === 0 ? (
+                      [0, 1].map((idx) => (
+                        <tr key={`sc-skel-${idx}`} aria-hidden="true">
+                          <td><span className="skeleton-block skeleton-cell-md" /></td>
+                          <td><span className="skeleton-block skeleton-cell-md" /></td>
+                          <td><span className="skeleton-block skeleton-cell-sm" /></td>
+                          <td><span className="skeleton-block skeleton-cell-sm" /></td>
+                          <td><span className="skeleton-block skeleton-cell-sm" /></td>
+                          <td><span className="skeleton-block skeleton-cell-sm" /></td>
+                          <td><span className="skeleton-block skeleton-cell-xs" /></td>
+                        </tr>
+                      ))
+                    ) : scenarios.length === 0 ? (
                       <tr>
                         <td colSpan="7" style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '2rem' }}>
                           No custom scenarios saved yet. Use the form above to add one!
@@ -3555,13 +3867,22 @@ async function fetchLoans() {
                   onClick={runAdvisor}
                   disabled={runningAdvice}
                 >
-                  {runningAdvice ? 'Calculating…' : 'Calculate plan'}
+                  {runningAdvice ? (
+                    <span className="btn-inline-loading">
+                      <span className="btn-inline-spinner" aria-hidden="true" />
+                      Analyzing plan…
+                    </span>
+                  ) : (
+                    'Calculate plan'
+                  )}
                 </button>
               </div>
             </div>
 
             <div>
-              {advisorResult ? (
+              {runningAdvice ? (
+                renderAdvisorSkeleton()
+              ) : advisorResult ? (
                 <div className="advisor-summary">
                   <h4>Suggested plan</h4>
                   {advisorResult.mode === 'extraPerMonth' && (
@@ -3770,6 +4091,88 @@ async function fetchLoans() {
           onSave={handleSaveEvent}
           onCancel={() => setEditingEvent(null)}
         />
+      )}
+
+      {confirmDialog && (
+        <div
+          className="modal-overlay confirm-modal-overlay"
+          onClick={() => {
+            if (!confirmBusy) setConfirmDialog(null);
+          }}
+        >
+          <div
+            className="modal-content panel confirm-modal-card"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="confirm-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="confirm-modal-top">
+              <div className="confirm-modal-badge" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M10 11v6m4-6v6m5-11v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                </svg>
+              </div>
+              <button
+                type="button"
+                className="close-btn"
+                onClick={() => {
+                  if (!confirmBusy) setConfirmDialog(null);
+                }}
+                disabled={confirmBusy}
+                aria-label="Close confirmation"
+              >
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                </svg>
+              </button>
+            </div>
+            <h2 id="confirm-modal-title" className="confirm-modal-title">
+              {confirmDialog.title}
+            </h2>
+            {confirmDialog.detail && (
+              <div className="confirm-modal-detail">{confirmDialog.detail}</div>
+            )}
+            <p className="confirm-modal-message">{confirmDialog.message}</p>
+            <div className="confirm-modal-actions">
+              <button
+                type="button"
+                className="primary-btn"
+                onClick={() => setConfirmDialog(null)}
+                disabled={confirmBusy}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="danger-btn"
+                disabled={confirmBusy}
+                onClick={async () => {
+                  setConfirmBusy(true);
+                  try {
+                    await confirmDialog.onConfirm();
+                    setConfirmDialog(null);
+                  } catch (err) {
+                    console.error(err);
+                    setError(err.message || 'Delete failed');
+                  } finally {
+                    setConfirmBusy(false);
+                  }
+                }}
+              >
+                {confirmBusy ? (
+                  <span className="btn-inline-loading">
+                    <span className="btn-inline-spinner" aria-hidden="true" />
+                    Deleting…
+                  </span>
+                ) : (
+                  confirmDialog.confirmLabel || 'Delete'
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       <button
