@@ -179,6 +179,7 @@ function App() {
   const scheduleSectionRef = useRef(null);
   const scheduleTableWrapperRef = useRef(null);
   const scheduleTableRef = useRef(null);
+  const currentPeriodRowRef = useRef(null);
   const scheduleHeaderRowRef = useRef(null);
   const advisorToggleRef = useRef(null);
   const advisorChatButtonRef = useRef(null);
@@ -2651,51 +2652,76 @@ async function fetchLoans() {
               </div>
             </div>
 
-            <div className="schedule-legend" aria-label="Schedule row legend">
-              <span className="schedule-legend-item">
-                <span className="schedule-legend-dot schedule-legend-amrt" />
-                <span>Past (Amrt)</span>
-              </span>
-              <span className="schedule-legend-item">
-                <span className="schedule-legend-dot schedule-legend-current" />
-                <span>Current Period</span>
-              </span>
-              <span className="schedule-legend-item">
-                <span className="schedule-legend-dot schedule-legend-proj" />
-                <span>Future (Proj)</span>
-              </span>
-            </div>
+            {(() => {
+              const now = new Date();
+              const hasCurrentPeriod = scheduleData.schedule.some(
+                (row) => new Date(row.fromDate) <= now && new Date(row.toDate) > now
+              );
+              const tippingPointRow = scheduleData.schedule.find(
+                (row) => row.principalComponent > row.interest
+              );
+              const tippingPeriod = tippingPointRow ? tippingPointRow.period : null;
 
-            <div className="table-wrapper amortization-table-wrapper" ref={scheduleTableWrapperRef}>
-              <table className="table" ref={scheduleTableRef}>
-                {renderScheduleTableHeader()}
-                <tbody>
-                  {(() => {
-                    const now = new Date();
-                    const tippingPointRow = scheduleData.schedule.find(
-                      (row) => row.principalComponent > row.interest
-                    );
-                    const tippingPeriod = tippingPointRow ? tippingPointRow.period : null;
+              return (
+                <>
+                  <div className="schedule-toolbar">
+                    <div className="schedule-legend" aria-label="Schedule row legend">
+                      <span className="schedule-legend-item">
+                        <span className="schedule-legend-dot schedule-legend-amrt" />
+                        <span>Past (Paid)</span>
+                      </span>
+                      <span className="schedule-legend-item">
+                        <span className="schedule-legend-dot schedule-legend-current" />
+                        <span>Current Month</span>
+                      </span>
+                      <span className="schedule-legend-item">
+                        <span className="schedule-legend-dot schedule-legend-proj" />
+                        <span>Upcoming</span>
+                      </span>
+                    </div>
+                    {hasCurrentPeriod && (
+                      <button
+                        type="button"
+                        className="schedule-jump-btn"
+                        onClick={() =>
+                          currentPeriodRowRef.current?.scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'center',
+                          })
+                        }
+                      >
+                        Jump to Current Month
+                      </button>
+                    )}
+                  </div>
 
-                    return scheduleData.schedule.map((row) => {
-                      const isTippingPoint = row.period === tippingPeriod;
-                      const isCurrentPeriod =
-                        new Date(row.fromDate) <= now && new Date(row.toDate) > now;
-                      const isPastAmrt = row.tranType === 'Amrt' && !isCurrentPeriod;
-                      const isFutureProj = !isCurrentPeriod && !isPastAmrt;
+                  <div className="table-wrapper amortization-table-wrapper" ref={scheduleTableWrapperRef}>
+                    <table className="table" ref={scheduleTableRef}>
+                      {renderScheduleTableHeader()}
+                      <tbody>
+                        {scheduleData.schedule.map((row) => {
+                          const isTippingPoint = row.period === tippingPeriod;
+                          const isCurrentPeriod =
+                            new Date(row.fromDate) <= now && new Date(row.toDate) > now;
+                          const isPastAmrt = row.tranType === 'Amrt' && !isCurrentPeriod;
+                          const isFutureProj = !isCurrentPeriod && !isPastAmrt;
 
-                      const rowClass = [
-                        isCurrentPeriod ? 'schedule-row-current' : '',
-                        isPastAmrt ? 'schedule-row-amrt' : '',
-                        isFutureProj ? 'schedule-row-proj' : '',
-                        isTippingPoint ? 'tipping-point-highlight' : '',
-                        row.recastTriggered ? 'recast-row-highlight' : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' ');
+                          const rowClass = [
+                            isCurrentPeriod ? 'schedule-row-current' : '',
+                            isPastAmrt ? 'schedule-row-amrt' : '',
+                            isFutureProj ? 'schedule-row-proj' : '',
+                            isTippingPoint ? 'tipping-point-highlight' : '',
+                            row.recastTriggered ? 'recast-row-highlight' : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' ');
 
-                      return (
-                        <tr key={row.period} className={rowClass}>
+                          return (
+                            <tr
+                              key={row.period}
+                              ref={isCurrentPeriod ? currentPeriodRowRef : null}
+                              className={rowClass}
+                            >
                           <td>
                             <div>{row.period}</div>
                             {isCurrentPeriod && (
@@ -2739,11 +2765,13 @@ async function fetchLoans() {
                           <td>{formatMoney(row.closingBalance)}</td>
                         </tr>
                       );
-                    });
-                  })()}
-                </tbody>
-              </table>
-            </div>
+                    })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              );
+            })()}
           </>
         )}
       </section>
