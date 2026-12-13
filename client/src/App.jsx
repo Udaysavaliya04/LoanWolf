@@ -2109,7 +2109,7 @@ async function fetchLoans() {
       {appError && <div className="error-banner">{appError}</div>}
 
       <main className="layout animate-blur-in delay-100" id="dashboard">
-        <section className="panel">
+        <section className="panel create-loan-panel">
           <h2>{editingLoanId ? 'Edit Loan' : 'Create Loan'}</h2>
           <form className="form" onSubmit={editingLoanId ? submitUpdateLoan : submitLoan}>
             <div className="form-row">
@@ -2200,23 +2200,6 @@ async function fetchLoans() {
                 placeholder='e.g. 180'
                 required
               />
-              <input
-                type="range"
-                name="termMonths"
-                min="0"
-                max="360"
-                value={Math.min(360, Math.max(0, Number(loanForm.termMonths) || 0))}
-                onChange={handleLoanInputChange}
-                className="slider-range"
-                style={{
-                  '--range-progress': `${Math.min(100, Math.max(0, ((Number(loanForm.termMonths) || 0) / 360) * 100))}%`,
-                }}
-              />
-              <div className="slider-scale" aria-hidden="true">
-                <span>0m</span>
-                <span>15 yrs (180m)</span>
-                <span>30 yrs (360m)</span>
-              </div>
             </div>
             <div className="form-row">
               <label>Start date</label>
