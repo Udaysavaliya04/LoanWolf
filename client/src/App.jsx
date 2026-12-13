@@ -928,18 +928,19 @@ async function fetchLoans() {
       setExportingPdf(true);
       setError('');
 
-      const pdf = new jsPDF('l', 'pt', 'a4');
+      const pdf = new jsPDF('p', 'pt', 'a4');
       const hasInter = await loadInterFonts(pdf);
       const fontName = hasInter ? 'Inter' : 'helvetica';
       pdf.setCharSpace(0);
-      
+
       const pageWidth = pdf.internal.pageSize.getWidth();
       const pageHeight = pdf.internal.pageSize.getHeight();
-      const marginX = 36;
-      const headerTop = 20;
-      const headerBottomY = 60;
-      const contentTop = 82;
-      const footerY = pageHeight - 20;
+      const marginX = 28;
+      const contentWidth = pageWidth - marginX * 2;
+      const headerTop = 18;
+      const headerBottomY = 54;
+      const contentTop = 70;
+      const footerY = pageHeight - 18;
       const lineColor = [218, 222, 227];
       const titleColor = [17, 24, 39];
       const labelColor = [75, 85, 99];
@@ -956,6 +957,9 @@ async function fetchLoans() {
       };
 
       const loanName = scheduleData.loan?.name || currentLoan?.name || 'Loan';
+      const loanTypeValue = scheduleData.loan?.loanType || currentLoan?.loanType || 'HOME';
+      const loanTypeLabel =
+        LOAN_TYPE_OPTIONS.find((t) => t.value === loanTypeValue)?.label || loanTypeValue;
       const generatedAt = new Date();
       const generatedLabel = generatedAt.toLocaleString('en-IN', {
         day: '2-digit',
@@ -964,52 +968,107 @@ async function fetchLoans() {
         hour: '2-digit',
         minute: '2-digit',
       });
-      const filenameLoanPart = loanName
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '') || 'loan';
+      const filenameLoanPart =
+        loanName
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '') || 'loan';
       const datePart = generatedAt.toISOString().slice(0, 10);
       const fileName = `loanwolf-${filenameLoanPart}-amortization-${datePart}.pdf`;
+
+      const sPdf = scheduleData.summary;
+      const bPdf = scheduleData.baselineSummary;
+      const cPdf = scheduleData.comparison;
+      const methodLabel =
+        sPdf.interestCalculationMethod === 'DAILY_365' ? 'Daily 365' : 'Monthly Rest';
 
       let cursorY = contentTop;
 
       const drawPageChrome = (pageNo, totalPages) => {
         pdf.setFont(fontName, 'bold');
-        pdf.setFontSize(14);
+        pdf.setFontSize(12.5);
         pdf.setTextColor(...titleColor);
-        pdf.text('LoanWolf Amortization Statement', marginX, headerTop + 8);
+        pdf.text('LoanWolf Amortization Statement', marginX, headerTop + 9);
 
         pdf.setFont(fontName, 'normal');
-        pdf.setFontSize(9);
+        pdf.setFontSize(8);
         pdf.setTextColor(...labelColor);
-        pdf.text(`Loan: ${loanName}`, marginX, headerTop + 24);
-        pdf.text(`Generated: ${generatedLabel}`, pageWidth - marginX, headerTop + 24, {
+        pdf.text(
+          `Borrower: ${currentUser?.name || '-'}  ·  Loan: ${loanName} (${loanTypeLabel})`,
+          marginX,
+          headerTop + 23
+        );
+        pdf.text(`Generated: ${generatedLabel}`, pageWidth - marginX, headerTop + 9, {
+          align: 'right',
+        });
+        pdf.text(`All Amounts in ${currencyCode}`, pageWidth - marginX, headerTop + 23, {
           align: 'right',
         });
 
         pdf.setDrawColor(...lineColor);
+        pdf.setLineWidth(0.75);
         pdf.line(marginX, headerBottomY, pageWidth - marginX, headerBottomY);
 
-        pdf.setFontSize(9);
+        pdf.setFontSize(8);
         pdf.setTextColor(...labelColor);
         pdf.line(marginX, footerY - 10, pageWidth - marginX, footerY - 10);
-        pdf.text(`Currency: ${currentUser?.currency || 'INR'}`, marginX, footerY);
+        pdf.text(`Currency: ${currencyCode}  ·  ${methodLabel}`, marginX, footerY);
         pdf.text(`Page ${pageNo} of ${totalPages}`, pageWidth - marginX, footerY, {
           align: 'right',
         });
       };
 
       const ensurePageSpace = (requiredHeight) => {
-        if (cursorY + requiredHeight <= footerY - 24) return;
+        if (cursorY + requiredHeight <= footerY - 22) return;
         pdf.addPage();
         cursorY = contentTop;
       };
 
+      // Sanction & Loan Terms Strip (HDFC-style reference bar)
+      pdf.setFillColor(248, 250, 252);
+      pdf.setDrawColor(203, 213, 225);
+      pdf.setLineWidth(0.75);
+      pdf.roundedRect(marginX, cursorY, contentWidth, 38, 4, 4, 'FD');
+
+      const stripCols = [marginX + 10, marginX + 190, marginX + 370];
+      const topStrip = [
+        ['Loan Amount:', formatPdfAmount(scheduleData.loan?.principal || 0)],
+        ['Interest Rate:', `${Number(scheduleData.loan?.annualInterestRate || 0).toFixed(2)}% p.a.`],
+        ['Sanction Term:', `${Number(scheduleData.loan?.termMonths || 0).toLocaleString()} months`],
+      ];
+      const bottomStrip = [
+        ['Start Date:', formatDate(scheduleData.loan?.startDate)],
+        ['Initial EMI:', formatPdfAmount(sPdf.initialEmi || 0)],
+        [
+          sPdf.emiRecastCount > 0 ? 'Recast EMI:' : 'Monthly EMI:',
+          sPdf.emiRecastCount > 0
+            ? `${formatPdfAmount(sPdf.finalRegularEmi || 0)} (-${formatPdfAmount(sPdf.totalEmiReduction || 0)}/mo)`
+            : formatPdfAmount(sPdf.currentEmi || 0),
+        ],
+      ];
+
+      [topStrip, bottomStrip].forEach((rowItems, rIdx) => {
+        const y = cursorY + (rIdx === 0 ? 14 : 29);
+        rowItems.forEach(([lbl, val], cIdx) => {
+          const x = stripCols[cIdx];
+          pdf.setFont(fontName, 'normal');
+          pdf.setFontSize(8);
+          pdf.setTextColor(...labelColor);
+          pdf.text(lbl, x, y);
+          const lblWidth = pdf.getTextWidth(lbl);
+          pdf.setFont('helvetica', 'bold');
+          pdf.setTextColor(...titleColor);
+          pdf.text(val, x + lblWidth + 5, y);
+        });
+      });
+      cursorY += 48;
+
+      // 6-Card Hero KPI Grid (matching the on-screen 2x3 layout)
       const drawKpiGrid = (items) => {
-        const gap = 12;
+        const gap = 8;
         const cols = 3;
-        const cardWidth = (pageWidth - marginX * 2 - gap * (cols - 1)) / cols;
-        const cardHeight = 60;
+        const cardWidth = (contentWidth - gap * (cols - 1)) / cols;
+        const cardHeight = 46;
 
         items.forEach((item, index) => {
           const col = index % cols;
@@ -1017,166 +1076,156 @@ async function fetchLoans() {
           const x = marginX + col * (cardWidth + gap);
           const y = cursorY + row * (cardHeight + gap);
 
-          pdf.setFillColor(248, 250, 252);
-          pdf.setDrawColor(170, 170, 170);
-          pdf.setLineWidth(1);
-          pdf.roundedRect(x, y, cardWidth, cardHeight, 5, 5, 'FD');
+          if (item.accent === 'emerald') {
+            pdf.setFillColor(236, 253, 245);
+            pdf.setDrawColor(134, 239, 172);
+          } else {
+            pdf.setFillColor(248, 250, 252);
+            pdf.setDrawColor(203, 213, 225);
+          }
+          pdf.setLineWidth(0.75);
+          pdf.roundedRect(x, y, cardWidth, cardHeight, 4, 4, 'FD');
 
-          // Inner white liquid-glass highlight stroke
-          pdf.setDrawColor(255, 255, 255);
-          pdf.setLineWidth(0.8);
-          pdf.roundedRect(x + 1, y + 1, cardWidth - 2, cardHeight - 2, 4, 4, 'S');
-          pdf.setLineWidth(1.0);
           pdf.setFont(fontName, 'normal');
-          pdf.setFontSize(9);
+          pdf.setFontSize(7.5);
           pdf.setTextColor(...labelColor);
-          pdf.text(item.label, x + 12, y + 22);
+          pdf.text(item.label, x + 9, y + 13);
 
-          pdf.setFont(fontName, 'bold');
-          pdf.setFontSize(12);
-          pdf.setTextColor(...titleColor);
-          pdf.text(item.value, x + 12, y + 45);
+          pdf.setFont('helvetica', 'bold');
+          pdf.setFontSize(10.5);
+          pdf.setTextColor(...(item.accent === 'emerald' ? successColor : titleColor));
+          pdf.text(item.value, x + 9, y + 28);
+
+          if (item.sub) {
+            pdf.setFont(fontName, 'normal');
+            pdf.setFontSize(6.8);
+            pdf.setTextColor(...labelColor);
+            pdf.text(item.sub, x + 9, y + 39);
+          }
         });
 
         cursorY += Math.ceil(items.length / cols) * (cardHeight + gap) + 4;
       };
 
-      pdf.setTextColor(...titleColor);
-      pdf.setFont(fontName, 'bold');
-      pdf.setFontSize(16);
-      pdf.text('Loan Summary', marginX, cursorY);
-      cursorY += 20;
-
-      const introRows = [
-        [
-          ['Principal', formatPdfAmount(scheduleData.loan?.principal || 0)],
-          ['Interest Rate', `${Number(scheduleData.loan?.annualInterestRate || 0).toFixed(2)}% p.a.`],
-        ],
-        [
-          ['Term', `${Number(scheduleData.loan?.termMonths || 0).toLocaleString()} months`],
-          ['Start Date', formatDate(scheduleData.loan?.startDate)],
-        ],
-        [
-          ['Initial EMI', formatPdfAmount(scheduleData.summary.initialEmi || 0)],
-          [
-            scheduleData.summary.emiRecastCount > 0 ? 'Recast EMI' : 'Monthly EMI',
-            scheduleData.summary.emiRecastCount > 0
-              ? `${formatPdfAmount(scheduleData.summary.finalRegularEmi || 0)} (-${formatPdfAmount(scheduleData.summary.totalEmiReduction || 0)}/mo)`
-              : formatPdfAmount(scheduleData.summary.currentEmi || 0),
-          ],
-        ],
-      ];
-
-      const leftX = marginX;
-      const rightX = marginX + (pageWidth - marginX * 2) / 2;
-      pdf.setFontSize(10);
-      introRows.forEach((row, rowIndex) => {
-        const y = cursorY + rowIndex * 24;
-        row.forEach((pair, colIndex) => {
-          const x = colIndex === 0 ? leftX : rightX;
-          pdf.setFont(fontName, 'normal');
-          pdf.setTextColor(...labelColor);
-          pdf.text(`${pair[0]}:`, x, y);
-          pdf.setFont(fontName, 'bold');
-          pdf.setTextColor(...titleColor);
-          pdf.text(pair[1], x + 96, y);
-        });
-      });
-      cursorY += introRows.length * 24 + 14;
-
-      ensurePageSpace(170);
-      const sPdf = scheduleData.summary;
-      const cPdf = scheduleData.comparison;
       const pdfActualOutstanding =
         typeof sPdf.actualOutstandingBalance === 'number'
           ? sPdf.actualOutstandingBalance
           : sPdf.remainingBalance;
+      const completedExtraPdf = Number(sPdf.completedExtraPayments ?? sPdf.totalExtraPayments ?? 0);
+      const plannedExtraPdf = Number(sPdf.plannedExtraPayments ?? 0);
+      const interestSavedPdf = cPdf ? Number(cPdf.interestSaved || 0) : 0;
+      const monthsSavedPdf = cPdf ? Number(cPdf.monthsSaved || 0) : 0;
+      const interestPctPdf =
+        sPdf.totalPaid > 0 ? ((sPdf.totalInterest / sPdf.totalPaid) * 100).toFixed(1) : '0.0';
+      const emiSourcePdf = sPdf.emiSource === 'CONTRACTUAL' ? 'Bank EMI' : 'Auto';
+
       drawKpiGrid([
-        { label: 'Balance Left Today', value: formatPdfAmount(pdfActualOutstanding) },
-        { label: 'Monthly EMI', value: formatPdfAmount(sPdf.currentEmi || 0) },
+        {
+          label: 'Balance Left Today',
+          value: formatPdfAmount(pdfActualOutstanding),
+          sub:
+            plannedExtraPdf > 0
+              ? `Prepaid: ${formatPdfAmount(completedExtraPdf)} · Planned: ${formatPdfAmount(plannedExtraPdf)}`
+              : completedExtraPdf > 0
+                ? `Prepaid: ${formatPdfAmount(completedExtraPdf)}`
+                : `End balance: ${formatPdfAmount(sPdf.remainingBalance)}`,
+        },
+        {
+          label: 'Monthly EMI',
+          value: formatPdfAmount(sPdf.currentEmi || 0),
+          sub:
+            sPdf.emiRecastCount > 0 && sPdf.finalRegularEmi < sPdf.currentEmi
+              ? `Drops to ${formatPdfAmount(sPdf.finalRegularEmi)}/mo later`
+              : sPdf.emiRecastCount > 0 && sPdf.totalEmiReduction > 0
+                ? `Reduced by ${formatPdfAmount(sPdf.totalEmiReduction)}/mo`
+                : `${emiSourcePdf} · ${methodLabel}`,
+        },
         {
           label: 'Loan Ends On',
           value: sPdf.payoffDate ? formatDate(sPdf.payoffDate) : 'Not finished in term',
+          sub: `${scheduleData.schedule.length.toLocaleString()} months${
+            monthsSavedPdf > 0 ? ` · ${monthsSavedPdf} mos earlier` : ''
+          }`,
         },
-        { label: 'Total Interest', value: formatPdfAmount(sPdf.totalInterest) },
         {
-          label: cPdf && Number(cPdf.interestSaved || 0) < 0 ? 'Extra Interest' : 'Interest Saved',
-          value: cPdf
-            ? formatPdfAmount(Math.abs(Number(cPdf.interestSaved || 0)))
-            : formatPdfAmount(sPdf.totalExtraPayments || 0),
+          label: 'Total Interest',
+          value: formatPdfAmount(sPdf.totalInterest),
+          sub: `${interestPctPdf}% of total you pay`,
         },
-        { label: "Total You'll Pay", value: formatPdfAmount(sPdf.totalPaid) },
+        {
+          label: cPdf && interestSavedPdf < 0 ? 'Extra Interest' : 'Interest Saved',
+          value: cPdf
+            ? formatPdfAmount(Math.abs(interestSavedPdf))
+            : formatPdfAmount(sPdf.totalExtraPayments || 0),
+          accent: cPdf && interestSavedPdf > 0 ? 'emerald' : null,
+          sub:
+            bPdf && cPdf
+              ? `Down from ${formatPdfAmount(bPdf.totalInterest)} (-${
+                  bPdf.totalInterest > 0
+                    ? ((Math.abs(interestSavedPdf) / bPdf.totalInterest) * 100).toFixed(1)
+                    : '0.0'
+                }%)`
+              : 'Baseline unavailable',
+        },
+        {
+          label: "Total You'll Pay",
+          value: formatPdfAmount(sPdf.totalPaid),
+          sub:
+            sPdf.totalExtraPayments > 0
+              ? `EMI ${formatPdfAmount(sPdf.totalPrincipalPaid)} + Prepay ${formatPdfAmount(sPdf.totalExtraPayments)}`
+              : `Loan + Interest`,
+        },
       ]);
 
-      if (scheduleData.baselineSummary && scheduleData.comparison) {
-        ensurePageSpace(90);
+      // Comparison vs Original Plan Banner
+      if (bPdf && cPdf) {
         pdf.setFillColor(248, 250, 252);
-        pdf.setDrawColor(170, 170, 170);
-        pdf.setLineWidth(1);
-        pdf.roundedRect(marginX, cursorY, pageWidth - marginX * 2, 74, 5, 5, 'FD');
+        pdf.setDrawColor(203, 213, 225);
+        pdf.setLineWidth(0.75);
+        pdf.roundedRect(marginX, cursorY, contentWidth, 34, 4, 4, 'FD');
 
-        // Inner white liquid-glass highlight stroke
-        pdf.setDrawColor(255, 255, 255);
-        pdf.setLineWidth(0.8);
-        pdf.roundedRect(marginX + 1, cursorY + 1, pageWidth - marginX * 2 - 2, 74 - 2, 4, 4, 'S');
-        pdf.setLineWidth(1.0);
         pdf.setFont(fontName, 'bold');
-        pdf.setFontSize(11);
+        pdf.setFontSize(8);
         pdf.setTextColor(...titleColor);
-        pdf.text('Comparison vs Original Plan', marginX + 10, cursorY + 20);
+        pdf.text('Comparison vs Original Plan', marginX + 10, cursorY + 12);
 
         pdf.setFont(fontName, 'normal');
-        pdf.setFontSize(10);
+        pdf.setFontSize(7.5);
         pdf.setTextColor(...labelColor);
         pdf.text(
-          `Original interest: ${formatPdfAmount(scheduleData.baselineSummary.totalInterest)}`,
-          marginX + 10,
-          cursorY + 38
-        );
-        pdf.text(
-          `New interest: ${formatPdfAmount(scheduleData.summary.totalInterest)}`,
-          marginX + 280,
-          cursorY + 38
+          `Original: Interest ${formatPdfAmount(bPdf.totalInterest)} · Total ${formatPdfAmount(bPdf.totalPaid)} · Payoff ${formatDate(bPdf.payoffDate)}`,
+          pageWidth - marginX - 10,
+          cursorY + 12,
+          { align: 'right' }
         );
 
         pdf.setFont(fontName, 'bold');
         pdf.setTextColor(...successColor);
+        const recastNote =
+          (sPdf.totalEmiReduction || 0) > 0
+            ? `  ·  EMI reduced: -${formatPdfAmount(sPdf.totalEmiReduction)}/mo (${sPdf.emiRecastCount} recast${sPdf.emiRecastCount === 1 ? '' : 's'})`
+            : '';
         pdf.text(
-          `Interest saved: ${formatPdfAmount(
-            Math.max(0, scheduleData.comparison.interestSaved || 0)
-          )}`,
+          `Savings: ${formatPdfAmount(Math.max(0, interestSavedPdf))} interest saved  ·  ${Math.max(0, monthsSavedPdf)} months earlier${recastNote}`,
           marginX + 10,
-          cursorY + 56
+          cursorY + 26
         );
-        pdf.text(
-          `EMIs saved: ${Math.max(0, scheduleData.comparison.monthsSaved || 0).toLocaleString()} months`,
-          marginX + 280,
-          cursorY + 56
-        );
-        if ((scheduleData.summary.totalEmiReduction || 0) > 0) {
-          pdf.text(
-            `EMI reduced by: ${formatPdfAmount(scheduleData.summary.totalEmiReduction)}/mo (${scheduleData.summary.emiRecastCount} recast${scheduleData.summary.emiRecastCount === 1 ? '' : 's'})`,
-            marginX + 510,
-            cursorY + 56
-          );
-        }
-
-        cursorY += 105;
+        cursorY += 44;
       }
 
-      ensurePageSpace(42);
+      // Table Header & Legend
+      ensurePageSpace(36);
       pdf.setFont(fontName, 'bold');
-      pdf.setFontSize(13);
+      pdf.setFontSize(11);
       pdf.setTextColor(...titleColor);
-      pdf.text('Amortization Table', marginX, cursorY);
+      pdf.text('Amortisation Schedule', marginX, cursorY);
 
-      // Compact Past / Current / Upcoming legend right-aligned on the table header row
       pdf.setFont(fontName, 'normal');
-      pdf.setFontSize(8.5);
+      pdf.setFontSize(7.5);
       const legendItems = [
-        { label: 'Past (Paid)', color: [156, 163, 175] },
-        { label: 'Current Month', color: [217, 119, 6] },
-        { label: 'Upcoming', color: [17, 24, 39] },
+        { label: 'Past (Amrt)', color: [156, 163, 175] },
+        { label: 'Current Month (Now)', color: [217, 119, 6] },
+        { label: 'Upcoming (Proj)', color: [17, 24, 39] },
       ];
       let legendCursorX = pageWidth - marginX;
       for (let idx = legendItems.length - 1; idx >= 0; idx -= 1) {
@@ -1185,48 +1234,60 @@ async function fetchLoans() {
         legendCursorX -= textWidth;
         pdf.setTextColor(...labelColor);
         pdf.text(item.label, legendCursorX, cursorY);
-        legendCursorX -= 8;
+        legendCursorX -= 7;
         pdf.setFillColor(...item.color);
-        pdf.circle(legendCursorX, cursorY - 2.6, 2.5, 'F');
-        legendCursorX -= 16;
+        pdf.circle(legendCursorX, cursorY - 2.3, 2.2, 'F');
+        legendCursorX -= 13;
       }
-      cursorY += 10;
+      cursorY += 8;
 
       const exportNow = new Date();
       const rowStatuses = scheduleData.schedule.map((row) => {
         const isCurrentPeriod =
           new Date(row.fromDate) <= exportNow && new Date(row.toDate) > exportNow;
         const isPastAmrt = row.tranType === 'Amrt' && !isCurrentPeriod;
-        return { isCurrentPeriod, isPastAmrt };
+        const typeLabel = isCurrentPeriod ? 'Now' : isPastAmrt ? 'Amrt' : 'Proj';
+        return { isCurrentPeriod, isPastAmrt, typeLabel };
       });
 
-      const tableBody = scheduleData.schedule.map((row) => [
-        row.period,
-        formatDate(row.fromDate),
-        formatDate(row.toDate),
-        formatPdfAmount(row.openingBalance, false),
-        formatPdfAmount(row.extraPayment, false),
-        `${Number(row.rateAnnualPct || 0).toFixed(2)}%`,
-        formatPdfAmount(row.emi ?? row.emiFixed, false),
-        formatPdfAmount(row.interest, false),
-        formatPdfAmount(row.principalComponent, false),
-        formatPdfAmount(row.closingBalance, false),
-      ]);
+      const tableBody = scheduleData.schedule.map((row, idx) => {
+        let displayEmi = row.emi ?? row.emiFixed;
+        if (
+          row.closingBalance <= 0.01 &&
+          Math.abs(Number(row.principalComponent || 0) + Number(row.interest || 0) - Number(displayEmi || 0)) > 1
+        ) {
+          displayEmi = Number(row.principalComponent || 0) + Number(row.interest || 0);
+        }
+        return [
+          row.period,
+          rowStatuses[idx].typeLabel,
+          formatDate(row.fromDate),
+          formatDate(row.toDate),
+          formatPdfAmount(row.openingBalance, false),
+          formatPdfAmount(row.extraPayment, false),
+          `${Number(row.rateAnnualPct || 0).toFixed(2)}%`,
+          formatPdfAmount(displayEmi, false),
+          formatPdfAmount(row.interest, false),
+          formatPdfAmount(row.principalComponent, false),
+          formatPdfAmount(row.closingBalance, false),
+        ];
+      });
 
       autoTable(pdf, {
-        startY: cursorY + 8,
-        margin: { left: marginX, right: marginX, top: contentTop, bottom: 34 },
+        startY: cursorY,
+        margin: { left: marginX, right: marginX, top: contentTop, bottom: 30 },
         head: [[
           'No.',
-          'From Date',
-          'To Date',
-          `Opening (${currencyCode})`,
-          `Prepay (${currencyCode})`,
+          'Type',
+          'From\nDate',
+          'To\nDate',
+          `Opening\n(${currencyCode})`,
+          `Prepay\n(${currencyCode})`,
           'ROI',
-          `EMI (${currencyCode})`,
-          `Interest (${currencyCode})`,
-          `Principal (${currencyCode})`,
-          `Closing (${currencyCode})`,
+          `EMI\n(${currencyCode})`,
+          `Interest\n(${currencyCode})`,
+          `Principal\n(${currencyCode})`,
+          `Closing\n(${currencyCode})`,
         ]],
         body: tableBody,
         didParseCell: (data) => {
@@ -1235,17 +1296,17 @@ async function fetchLoans() {
             const status = rowStatuses[data.row.index];
 
             if (status?.isCurrentPeriod) {
-              data.cell.styles.fillColor = [254, 249, 195]; // warm highlight for active current period
+              data.cell.styles.fillColor = [254, 249, 195];
               data.cell.styles.textColor = [17, 24, 39];
               data.cell.styles.fontStyle = 'bold';
             } else {
               if (status?.isPastAmrt) {
-                data.cell.styles.textColor = [107, 114, 128]; // muted contrast for past Amrt rows
+                data.cell.styles.textColor = [107, 114, 128];
               }
               if (originalRow?.recastTriggered) {
-                data.cell.styles.fillColor = [236, 253, 245]; // soft emerald tint for EMI recast
+                data.cell.styles.fillColor = [236, 253, 245];
               } else if (originalRow && originalRow.extraPayment > 0) {
-                data.cell.styles.fillColor = [243, 244, 246]; // soft silver gray for tenure cut
+                data.cell.styles.fillColor = [243, 244, 246];
               }
             }
           }
@@ -1255,24 +1316,26 @@ async function fetchLoans() {
             const status = rowStatuses[data.row.index];
             if (status?.isCurrentPeriod) {
               pdf.setFillColor(217, 119, 6);
-              pdf.rect(data.cell.x, data.cell.y, 2.5, data.cell.height, 'F');
+              pdf.rect(data.cell.x, data.cell.y, 2.2, data.cell.height, 'F');
             }
           }
         },
         theme: 'grid',
         styles: {
           font: fontName,
-          fontSize: 8,
-          cellPadding: { top: 3, right: 4, bottom: 3, left: 4 },
+          fontSize: 7.1,
+          cellPadding: { top: 2.3, right: 3, bottom: 2.3, left: 3 },
           textColor: [17, 24, 39],
           lineColor,
-          lineWidth: 0.5,
+          lineWidth: 0.45,
           overflow: 'hidden',
           valign: 'middle',
           halign: 'center',
         },
         headStyles: {
           font: fontName,
+          fontSize: 6.8,
+          cellPadding: { top: 3, right: 2.5, bottom: 3, left: 2.5 },
           fillColor: [31, 41, 55],
           textColor: [255, 255, 255],
           fontStyle: 'bold',
@@ -1286,19 +1349,59 @@ async function fetchLoans() {
           fillColor: [248, 250, 252],
         },
         columnStyles: {
-          0: { halign: 'center', cellWidth: 24 },
-          1: { halign: 'center', cellWidth: 62 },
-          2: { halign: 'center', cellWidth: 62 },
-          3: { halign: 'right', cellWidth: 88 },
-          4: { halign: 'right', cellWidth: 78 },
-          5: { halign: 'center', cellWidth: 44 },
-          6: { halign: 'right', cellWidth: 82 },
-          7: { halign: 'right', cellWidth: 82 },
-          8: { halign: 'right', cellWidth: 82 },
-          9: { halign: 'right', cellWidth: 82 },
+          0: { halign: 'center', cellWidth: 23 },
+          1: { halign: 'center', cellWidth: 28 },
+          2: { halign: 'center', cellWidth: 51 },
+          3: { halign: 'center', cellWidth: 51 },
+          4: { halign: 'right', cellWidth: 64 },
+          5: { halign: 'right', cellWidth: 56 },
+          6: { halign: 'center', cellWidth: 34 },
+          7: { halign: 'right', cellWidth: 54 },
+          8: { halign: 'right', cellWidth: 54 },
+          9: { halign: 'right', cellWidth: 54 },
+          10: { halign: 'right', cellWidth: 70 },
         },
         rowPageBreak: 'avoid',
       });
+
+      // Totals Summary Footer & Legend Notes (HDFC-style closing statement block)
+      cursorY = (pdf.lastAutoTable?.finalY || cursorY) + 10;
+      ensurePageSpace(74);
+
+      pdf.setFillColor(248, 250, 252);
+      pdf.setDrawColor(148, 163, 184);
+      pdf.setLineWidth(0.75);
+      pdf.roundedRect(marginX, cursorY, contentWidth, 24, 3, 3, 'FD');
+
+      pdf.setFont(fontName, 'bold');
+      pdf.setFontSize(7.8);
+      pdf.setTextColor(...titleColor);
+      pdf.text('TOTALS', marginX + 8, cursorY + 14.5);
+
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(7.1);
+      pdf.text(
+        `Prin: ${formatPdfAmount(sPdf.totalPrincipalPaid)}  ·  Prepay: ${formatPdfAmount(sPdf.totalExtraPayments)}  ·  Interest: ${formatPdfAmount(sPdf.totalInterest)}  ·  Total Paid: ${formatPdfAmount(sPdf.totalPaid)}  ·  Closing: ${formatPdfAmount(sPdf.remainingBalance)}`,
+        pageWidth - marginX - 8,
+        cursorY + 14.5,
+        { align: 'right' }
+      );
+      cursorY += 36;
+
+      pdf.setFont(fontName, 'normal');
+      pdf.setFontSize(7.2);
+      pdf.setTextColor(...labelColor);
+      pdf.text(
+        'Legend:  Amrt = Past Completed Period   ·   Now = Active Current Month   ·   Proj = Future Projected Period',
+        marginX,
+        cursorY
+      );
+      cursorY += 11;
+      pdf.text(
+        'Note: Future projections assume current ROI, EMI, and planned events remain unchanged. Computer-generated statement via LoanWolf.',
+        marginX,
+        cursorY
+      );
 
       const totalPages = pdf.getNumberOfPages();
       for (let pageNo = 1; pageNo <= totalPages; pageNo += 1) {
