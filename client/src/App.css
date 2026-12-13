@@ -651,6 +651,7 @@ html {
   width: 100%;
   border-collapse: collapse;
   font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .table thead {
@@ -4478,6 +4479,74 @@ html {
 
 .recast-row-highlight {
   background: rgba(34, 197, 94, 0.08) !important;
+}
+
+/* === Amrt vs Proj & Current Period Row Distinction === */
+.schedule-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-top: 0.25rem;
+  margin-bottom: -0.35rem;
+  font-size: 0.74rem;
+  color: rgba(255, 255, 255, 0.68);
+}
+
+.schedule-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.schedule-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+}
+
+.schedule-legend-amrt {
+  background: rgba(148, 163, 184, 0.45);
+}
+
+.schedule-legend-current {
+  background: #ffd700;
+  box-shadow: 0 0 8px rgba(255, 215, 0, 0.55);
+}
+
+.schedule-legend-proj {
+  background: rgba(255, 255, 255, 0.85);
+}
+
+.table tbody tr.schedule-row-amrt td {
+  color: rgba(255, 255, 255, 0.58);
+}
+
+.table tbody tr.schedule-row-amrt td:first-child {
+  box-shadow: inset 2px 0 0 rgba(148, 163, 184, 0.25);
+}
+
+.table tbody tr.schedule-row-proj td {
+  color: rgba(255, 255, 255, 0.94);
+}
+
+.table tbody tr.schedule-row-current {
+  background: rgba(255, 215, 0, 0.065) !important;
+}
+
+.table tbody tr.schedule-row-current td {
+  color: #ffffff;
+  font-weight: 500;
+}
+
+.table tbody tr.schedule-row-current td:first-child {
+  box-shadow: inset 3px 0 0 #ffd700;
+}
+
+.schedule-current-badge {
+  background: rgba(255, 215, 0, 0.14);
+  color: #ffd700;
+  border: 1px solid rgba(255, 215, 0, 0.35);
 }
 
 @media (max-width: 640px) {

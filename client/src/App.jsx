@@ -131,9 +131,9 @@ const SCHEDULE_TABLE_COLUMNS = [
   'From Date',
   'To Date',
   'Opening Prin. Bal.',
-  'Prepay/Adj',
+  'Prepayment',
   'ROI (%)',
-  'EMI Recble',
+  'EMI',
   'Int. Comp.',
   'Prin. Comp.',
   'Closing Prin.',
@@ -2651,11 +2651,27 @@ async function fetchLoans() {
               </div>
             </div>
 
+            <div className="schedule-legend" aria-label="Schedule row legend">
+              <span className="schedule-legend-item">
+                <span className="schedule-legend-dot schedule-legend-amrt" />
+                <span>Past (Amrt)</span>
+              </span>
+              <span className="schedule-legend-item">
+                <span className="schedule-legend-dot schedule-legend-current" />
+                <span>Current Period</span>
+              </span>
+              <span className="schedule-legend-item">
+                <span className="schedule-legend-dot schedule-legend-proj" />
+                <span>Future (Proj)</span>
+              </span>
+            </div>
+
             <div className="table-wrapper amortization-table-wrapper" ref={scheduleTableWrapperRef}>
               <table className="table" ref={scheduleTableRef}>
                 {renderScheduleTableHeader()}
                 <tbody>
                   {(() => {
+                    const now = new Date();
                     const tippingPointRow = scheduleData.schedule.find(
                       (row) => row.principalComponent > row.interest
                     );
@@ -2663,7 +2679,15 @@ async function fetchLoans() {
 
                     return scheduleData.schedule.map((row) => {
                       const isTippingPoint = row.period === tippingPeriod;
+                      const isCurrentPeriod =
+                        new Date(row.fromDate) <= now && new Date(row.toDate) > now;
+                      const isPastAmrt = row.tranType === 'Amrt' && !isCurrentPeriod;
+                      const isFutureProj = !isCurrentPeriod && !isPastAmrt;
+
                       const rowClass = [
+                        isCurrentPeriod ? 'schedule-row-current' : '',
+                        isPastAmrt ? 'schedule-row-amrt' : '',
+                        isFutureProj ? 'schedule-row-proj' : '',
                         isTippingPoint ? 'tipping-point-highlight' : '',
                         row.recastTriggered ? 'recast-row-highlight' : '',
                       ]
@@ -2672,7 +2696,14 @@ async function fetchLoans() {
 
                       return (
                         <tr key={row.period} className={rowClass}>
-                          <td>{row.period}</td>
+                          <td>
+                            <div>{row.period}</div>
+                            {isCurrentPeriod && (
+                              <span className="table-micro-badge schedule-current-badge">
+                                Current
+                              </span>
+                            )}
+                          </td>
                           <td>{formatDate(row.fromDate)}</td>
                           <td>{formatDate(row.toDate)}</td>
                           <td>{formatMoney(row.openingBalance)}</td>
@@ -2696,7 +2727,7 @@ async function fetchLoans() {
                           </td>
                           <td>{row.rateAnnualPct.toFixed(2)}%</td>
                           <td>
-                            <div>{formatMoney(row.emiFixed)}</div>
+                            <div>{formatMoney(row.emi ?? row.emiFixed)}</div>
                             {row.recastTriggered && (
                               <span className="table-micro-badge impact-pill-emi">
                                 Next: {formatMoney(row.emiAfterRecast)} (-{formatMoney(row.emiReduction)})
