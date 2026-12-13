@@ -149,9 +149,9 @@ async function buildFullAdvisorContext(userId, options = {}) {
     } else {
       events.forEach((e) => {
         if (e.type === 'EXTRA_PAYMENT') {
-          context += `- ${fmtDate(e.date)}: Extra payment ${fmtINR(e.amount)} [${fmtImpactMode(e.impactMode)}]${e.note ? ` — ${e.note}` : ''}\n`;
+          context += `- ${fmtDate(e.date)}: Extra payment ${fmtINR(e.amount)} [${fmtImpactMode(e.impactMode)}]\n`;
         } else {
-          context += `- ${fmtDate(e.date)}: Rate change to ${e.newAnnualInterestRate}%${e.note ? ` — ${e.note}` : ''}\n`;
+          context += `- ${fmtDate(e.date)}: Rate change to ${e.newAnnualInterestRate}%\n`;
         }
       });
       context += '\n';

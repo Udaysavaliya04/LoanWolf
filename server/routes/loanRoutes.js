@@ -171,7 +171,7 @@ router.get('/:id', async (req, res) => {
 
 router.post('/:id/events', async (req, res) => {
   try {
-    const { type, date, amount, impactMode, newAnnualInterestRate, status, note } = req.body;
+    const { type, date, amount, impactMode, newAnnualInterestRate, status } = req.body;
     const loanId = req.params.id;
     const loan = await Loan.findOne({ _id: loanId, ownerId: req.user.id });
     if (!loan) return res.status(404).json({ message: 'Loan not found' });
@@ -197,7 +197,6 @@ router.post('/:id/events', async (req, res) => {
       impactMode: type === 'EXTRA_PAYMENT' ? resolvedImpactMode : undefined,
       newAnnualInterestRate,
       status: resolvedStatus,
-      note,
     });
     res.status(201).json(event);
   } catch (err) {
@@ -269,7 +268,7 @@ router.delete('/:id', async (req, res) => {
 // Update an event
 router.put('/:id/events/:eventId', async (req, res) => {
   try {
-    const { type, date, amount, impactMode, newAnnualInterestRate, status, note } = req.body;
+    const { type, date, amount, impactMode, newAnnualInterestRate, status } = req.body;
     const loan = await Loan.findOne({ _id: req.params.id, ownerId: req.user.id });
     if (!loan) return res.status(404).json({ message: 'Loan not found' });
 
@@ -297,7 +296,6 @@ router.put('/:id/events/:eventId', async (req, res) => {
           ? String(status).toUpperCase()
           : null;
     }
-    event.note = note !== undefined ? note : event.note;
 
     await event.save();
     res.json(event);

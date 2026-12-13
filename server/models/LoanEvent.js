@@ -21,7 +21,6 @@ const LoanEventSchema = new mongoose.Schema(
       enum: ['COMPLETED', 'PLANNED', 'CANCELLED'],
       default: null,
     },
-    note: { type: String },
   },
   { timestamps: true }
 );

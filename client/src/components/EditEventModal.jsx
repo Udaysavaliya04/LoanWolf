@@ -14,7 +14,6 @@ const EditEventModal = ({
     amount: event?.amount || '',
     impactMode: event?.impactMode || 'REDUCE_TENURE',
     newAnnualInterestRate: event?.newAnnualInterestRate || '',
-    note: event?.note || '',
   });
 
   const typeMenuRef = useRef(null);
@@ -253,17 +252,6 @@ const EditEventModal = ({
               />
             </div>
           )}
-
-          <div className="form-row">
-            <label>Note (Optional)</label>
-            <input
-              type="text"
-              name="note"
-              value={formData.note}
-              onChange={handleChange}
-              placeholder="Description..."
-            />
-          </div>
 
           <div className="form-actions" style={{ display: 'flex', gap: '1rem', marginTop: '1rem', justifyContent: 'flex-end' }}>
             <button type="button" className="secondary-btn" onClick={onCancel}>

@@ -79,7 +79,6 @@ const EMPTY_EVENT_FORM = {
   amount: '',
   impactMode: 'REDUCE_TENURE',
   newAnnualInterestRate: '',
-  note: '',
 };
 
 const formatCurrency = (value, currency = 'INR') => {
@@ -794,7 +793,6 @@ async function fetchLoans() {
         newAnnualInterestRate: eventForm.newAnnualInterestRate
           ? Number(eventForm.newAnnualInterestRate)
           : undefined,
-        note: eventForm.note || undefined,
       };
       const res = await fetch(withBase(`/api/loans/${selectedLoanId}/events`), {
         method: 'POST',
@@ -1496,7 +1494,6 @@ async function fetchLoans() {
             ? updatedEvent.impactMode || 'REDUCE_TENURE'
             : undefined,
         newAnnualInterestRate: updatedEvent.type === 'RATE_CHANGE' ? Number(updatedEvent.newAnnualInterestRate) : undefined,
-        note: updatedEvent.note || undefined,
       };
 
       const res = await fetch(withBase(`/api/loans/${selectedLoanId}/events/${updatedEvent._id}`), {
@@ -2143,15 +2140,6 @@ async function fetchLoans() {
                     />
                   </div>
                 )}
-                <div className="form-row">
-                  <label>Note (optional)</label>
-                  <input
-                    name="note"
-                    value={eventForm.note}
-                    onChange={handleEventInputChange}
-                    placeholder="e.g. RBI rate hike, bonus prepayment"
-                  />
-                </div>
                 <button type="submit" className="secondary-btn" style={{height:'35px'}}>
                   Save event
                 </button>
@@ -2168,7 +2156,6 @@ async function fetchLoans() {
                         <th>Date</th>
                         <th>Type</th>
                         <th>Amount / Rate</th>
-                        <th>Note</th>
                         <th className="events-actions-cell">Actions</th>
                       </tr>
                     </thead>
@@ -2218,7 +2205,6 @@ async function fetchLoans() {
                                 ? `${ev.newAnnualInterestRate}%`
                                 : '-'}
                           </td>
-                          <td>{ev.note || '-'}</td>
                           <td className="events-actions-cell">
                             <div className="action-btn-group events-action-btn-group">
                               <button className="action-btn edit" onClick={() => setEditingEvent(ev)} title="Edit Event" style={{ marginRight: '0.4rem' }}>
@@ -2880,7 +2866,6 @@ async function fetchLoans() {
                       amount: e.amount,
                       impactMode: e.impactMode || 'REDUCE_TENURE',
                       newAnnualInterestRate: e.newAnnualInterestRate,
-                      note: e.note,
                     })),
                     dashboard: dashboardData
                       ? {
